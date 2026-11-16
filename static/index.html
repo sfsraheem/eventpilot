@@ -5,193 +5,461 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EventPilot</title>
 <style>
+  /* Tokens. Status colours are cue lights: they mean something, so they're used only for status. */
   :root {
-    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e2e1dc;
-    --accent: #2f6f5e; --ok: #2f7d4f; --bad: #b3412e; --warn: #9a6a12; --info: #3a5f9e;
+    --sheet: #F3F5F8; --panel: #FFFFFF; --ink: #14213D; --slate: #5B6478; --rule: #DCE1EA; --wash: #E8ECF3;
+    --standby: #C98A0B; --go: #1E9E61; --hold: #D64545; --cut: #9AA3B5;
+    --display: "Bahnschrift Condensed", "Avenir Next Condensed", "Roboto Condensed", "Ubuntu Condensed",
+               "Liberation Sans Narrow", "Nimbus Sans Narrow", "Arial Narrow", sans-serif;
+    --mono: "JetBrains Mono", "SF Mono", "Cascadia Mono", "Ubuntu Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+    --body: system-ui, -apple-system, "Segoe UI", "Noto Sans", "Liberation Sans", sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #161615; --panel: #1f1f1d; --text: #ecebe6; --muted: #9c9b95; --border: #33332f;
-      --accent: #6fbfa8; --ok: #6cc28f; --bad: #e0806d; --warn: #d9ac5b; --info: #8fb0e6;
+      --sheet: #0E1320; --panel: #161D2E; --ink: #E6EAF2; --slate: #8C96AB; --rule: #26304A; --wash: #1D2539;
+      --standby: #E8A317; --go: #2BC27A; --hold: #F06464; --cut: #5D677D;
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
-  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-  h1 { font-size: 20px; margin: 0; }
-  h2 { font-size: 15px; margin: 0 0 8px; }
-  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
-  textarea, input { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
-  textarea { min-height: 84px; resize: vertical; }
+  html, body { margin: 0; }
+  body { background: var(--sheet); color: var(--ink); font: 15px/1.5 var(--body); }
+  button, textarea, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  /* ---------- top: the current state, in one sentence ---------- */
+  header.top { padding: 20px 24px 18px; border-bottom: 1px solid var(--rule); }
+  .brand { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .wordmark { font: 700 15px/1 var(--display); font-stretch: condensed; letter-spacing: .14em; text-transform: uppercase; }
+  .thread { font: 12px var(--mono); color: var(--slate); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state { margin: 14px 0 0; font: 700 clamp(26px, 4.2vw, 44px)/1.05 var(--display); font-stretch: condensed; letter-spacing: -.005em; }
+  .state .lamp { width: .42em; height: .42em; margin-right: .32em; vertical-align: .12em; }
+
+  /* ---------- layout ---------- */
+  main { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 0; min-height: calc(100vh - 120px); }
+  .side { padding: 22px 24px; border-right: 1px solid var(--rule); display: flex; flex-direction: column; gap: 22px; }
+  .run { padding: 22px 28px 40px; min-width: 0; }
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; }
+    .side { border-right: 0; border-bottom: 1px solid var(--rule); padding: 18px 16px; }
+    .run { padding: 18px 16px 32px; }
+    header.top { padding: 16px; }
+  }
+  .label { font: 700 12px/1 var(--display); font-stretch: condensed; letter-spacing: .12em; text-transform: uppercase; color: var(--slate); margin: 0 0 10px; }
+
+  /* ---------- request ---------- */
+  textarea { width: 100%; min-height: 128px; resize: vertical; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; line-height: 1.45; }
+  textarea::placeholder { color: var(--slate); opacity: .8; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
-  button { font: inherit; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.danger { color: var(--bad); }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  #status { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
-  #status[data-state="awaiting_approval"] { color: var(--warn); border-color: var(--warn); }
-  #status[data-state="completed"] { color: var(--ok); border-color: var(--ok); }
-  #status[data-state="failed"], #status[data-state="rejected"], #status[data-state="aborted"], #status[data-state="error"] { color: var(--bad); border-color: var(--bad); }
-  .muted { color: var(--muted); font-size: 13px; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
-  ul.plain { list-style: none; padding: 0; margin: 0; }
-  #plan li { padding: 3px 0; border-bottom: 1px dashed var(--border); overflow-wrap: anywhere; }
-  #plan li.add { color: var(--ok); } #plan li.del { color: var(--bad); } #plan li.chg { color: var(--warn); }
-  #assumptions { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
-  #log li { display: grid; grid-template-columns: 70px 120px 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
-  #log time { color: var(--muted); }
-  #log .text { overflow-wrap: anywhere; }
-  .badge { font-weight: 600; }
-  .badge.completed, .badge.step_result.ok { color: var(--ok); }
-  .badge.failed, .badge.step_result.bad { color: var(--bad); }
-  .badge.retrying, .badge.replanning, .badge.awaiting_approval { color: var(--warn); }
-  .badge.tool_called, .badge.plan_ready, .badge.retrieved { color: var(--info); }
-  .badge.node_started, .badge.snapshot { color: var(--muted); font-weight: 400; }
-  pre { white-space: pre-wrap; margin: 0; }
+  .btn { border: 1px solid var(--rule); background: var(--panel); border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600; }
+  .btn:hover:not(:disabled) { border-color: var(--slate); }
+  .btn.primary { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+  .btn.go { background: var(--go); color: #fff; border-color: var(--go); }
+  .btn.ghost { color: var(--hold); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .hint { font-size: 13px; color: var(--slate); margin: 6px 0 0; }
+
+  /* ---------- decision (approval) ---------- */
+  .decision { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--standby); border-radius: 8px; padding: 14px 16px; }
+  .decision h2 { font: 700 20px/1.15 var(--display); font-stretch: condensed; margin: 0 0 6px; }
+  .decision p { margin: 0 0 10px; color: var(--slate); font-size: 14px; }
+  .diff { list-style: none; margin: 0 0 12px; padding: 0; font: 13px/1.5 var(--mono); }
+  .diff li { padding: 3px 8px; border-radius: 4px; margin-bottom: 3px; overflow-wrap: anywhere; }
+  .diff .chg { background: color-mix(in srgb, var(--standby) 14%, transparent); }
+  .diff .add { background: color-mix(in srgb, var(--go) 14%, transparent); }
+  .diff .del { background: color-mix(in srgb, var(--hold) 12%, transparent); text-decoration: line-through; }
+  .assumptions { margin: 0 0 12px; padding-left: 18px; font-size: 13.5px; }
+  .assumptions li { margin-bottom: 4px; }
+  .note { font-size: 12px; color: var(--slate); margin: 0 0 12px; }
+  #reason { width: 100%; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 7px 10px; font-size: 14px; }
+
+  /* ---------- run of show ---------- */
+  .runhead { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .runhead h2 { font: 700 22px/1 var(--display); font-stretch: condensed; margin: 0; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font: 12px/1 var(--mono); padding: 5px 8px; border-radius: 999px; background: var(--wash); color: var(--slate); white-space: nowrap; }
+  .chip b { color: var(--ink); font-weight: 600; }
+  .progress { height: 6px; background: var(--wash); border-radius: 999px; overflow: hidden; margin: 6px 0 4px; }
+  .progress > span { display: block; height: 100%; width: 0; background: var(--go); transition: width .35s ease; }
+  .progress-label { font: 12px var(--mono); color: var(--slate); margin-bottom: 14px; }
+
+  ol.cues { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+  .cue { display: grid; grid-template-columns: 34px 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 11px 4px; border-bottom: 1px solid var(--rule); }
+  .cue .num { font: 600 13px/22px var(--mono); color: var(--slate); }
+  .cue .what { min-width: 0; }
+  .cue .verb { font-weight: 650; }
+  .cue .detail { color: var(--slate); font-size: 13.5px; overflow-wrap: anywhere; }
+  .cue .detail .mono { font-family: var(--mono); font-size: 12.5px; }
+  .cue .err { color: var(--hold); font-size: 13px; margin-top: 3px; overflow-wrap: anywhere; }
+  .cue .moved { color: var(--standby); font-size: 13px; margin-top: 3px; overflow-wrap: anywhere; }
+  .cue .status { font: 12px/22px var(--mono); color: var(--slate); text-align: right; white-space: nowrap; }
+  .cue.running { background: color-mix(in srgb, var(--go) 7%, transparent); }
+  .cue.failed { background: color-mix(in srgb, var(--hold) 7%, transparent); }
+  .cue.skipped .verb, .cue.skipped .detail { color: var(--cut); text-decoration: line-through; }
+  .cue.changed .num::after { content: "•"; color: var(--standby); margin-left: 2px; }
+  .empty { padding: 28px 4px; color: var(--slate); border-bottom: 1px solid var(--rule); }
+  @media (max-width: 560px) {
+    .cue { grid-template-columns: 26px 18px minmax(0, 1fr); gap: 8px; }
+    .cue .status { grid-column: 3; text-align: left; line-height: 1.4; }
+  }
+
+  .key { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; font-size: 13px; color: var(--slate); }
+  .key li { display: flex; align-items: center; gap: 8px; }
+  .key .lamp { margin-top: 0; }
+  .key .lamp.skipped { margin-top: 0; }
+
+  /* The cue light: hollow amber = queued, pulsing green = running, check = done, red = failed, dash = skipped. */
+  .lamp { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-top: 5px; position: relative; flex: none; }
+  .lamp.queued { border: 2px solid var(--standby); }
+  .lamp.running { background: var(--go); box-shadow: 0 0 0 0 color-mix(in srgb, var(--go) 60%, transparent); animation: glow 1.4s ease-out infinite; }
+  .lamp.done { background: var(--ink); }
+  .lamp.done::after { content: ""; position: absolute; left: 3.5px; top: 1.5px; width: 3px; height: 6px; border: solid var(--sheet); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .lamp.failed { background: var(--hold); }
+  .lamp.skipped { background: transparent; border-top: 2px solid var(--cut); border-radius: 0; height: 0; margin-top: 11px; }
+  .lamp.idle { border: 2px solid var(--cut); }
+  .lamp.waiting { background: var(--standby); }
+  @keyframes glow { to { box-shadow: 0 0 0 7px transparent; } }
+  @media (prefers-reduced-motion: reduce) { .lamp.running { animation: none; } .progress > span { transition: none; } }
+
+  .summary { margin-top: 18px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
+  .summary pre { margin: 0; white-space: pre-wrap; font: 13px/1.55 var(--mono); }
+  details.log { margin-top: 18px; }
+  details.log summary { cursor: pointer; font: 700 12px/1 var(--display); font-stretch: condensed; letter-spacing: .12em; text-transform: uppercase; color: var(--slate); padding: 6px 0; }
+  .log ol { list-style: none; margin: 8px 0 0; padding: 0; font: 12.5px/1.5 var(--mono); }
+  .log li { display: grid; grid-template-columns: 74px 140px minmax(0, 1fr); gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--rule); }
+  .log time, .log .t { color: var(--slate); }
+  .log .x { overflow-wrap: anywhere; }
+  @media (max-width: 560px) { .log li { grid-template-columns: 64px 1fr; } .log .x { grid-column: 1 / -1; } }
   [hidden] { display: none !important; }
-  @media (max-width: 560px) { #log li { grid-template-columns: 60px 1fr; } #log li .text { grid-column: 1 / -1; } }
 </style>
 </head>
 <body>
+<header class="top">
+  <div class="brand">
+    <span class="wordmark">EventPilot</span>
+    <span id="thread" class="thread"></span>
+  </div>
+  <p id="state" class="state" aria-live="polite"><span class="lamp idle" id="state-lamp"></span><span id="state-text">Describe an event to plan it.</span></p>
+</header>
+
 <main>
-  <header>
-    <h1>EventPilot</h1>
-    <span id="status" data-state="idle">idle</span>
-  </header>
+  <section class="side" aria-label="Request and approval">
+    <div>
+      <label class="label" for="request">Your request</label>
+      <textarea id="request" placeholder="Set up a 2-day tech conference called DevSummit on 10–11 March. 6 sessions, 4 speakers from the attached brief, and 10 sponsor booths."></textarea>
+      <div class="row">
+        <button id="start" class="btn primary">Plan it</button>
+        <button id="resume" class="btn" hidden>Resume run</button>
+      </div>
+      <p class="hint">Nothing is written until you approve the plan.</p>
+    </div>
 
-  <section class="panel">
-    <label for="request"><h2>What should I set up?</h2></label>
-    <textarea id="request" placeholder="Set up a 2-day tech conference called DevSummit on 10–11 March. 6 sessions, 4 speakers from the attached brief, and 10 sponsor booths."></textarea>
-    <div class="row">
-      <button id="start" class="primary">Plan it</button>
-      <button id="resume" hidden>Resume interrupted run</button>
-      <span id="thread" class="muted mono"></span>
+    <div>
+      <p class="label">Key</p>
+      <ul class="key" aria-label="What the step lights mean">
+        <li><span class="lamp queued"></span>queued</li>
+        <li><span class="lamp running"></span>running</li>
+        <li><span class="lamp done"></span>done</li>
+        <li><span class="lamp failed"></span>failed</li>
+        <li><span class="lamp skipped"></span>skipped</li>
+      </ul>
+    </div>
+
+    <div id="decision" class="decision" hidden>
+      <h2 id="decision-title">Approve this plan?</h2>
+      <p id="decision-sub"></p>
+      <ul id="diff" class="diff" hidden></ul>
+      <p class="label">Assumptions</p>
+      <ul id="assumptions" class="assumptions"></ul>
+      <p class="note">Assumptions are written by the model from your request and documents. Read them as notes, not instructions.</p>
+      <div class="row">
+        <button id="approve" class="btn go">Approve and run</button>
+        <button id="reject" class="btn ghost">Reject</button>
+      </div>
+      <div class="row"><input id="reason" placeholder="Reason for rejecting (optional)" aria-label="Reason for rejecting"></div>
     </div>
   </section>
 
-  <section id="approval" class="panel" hidden>
-    <h2 id="approval-title">Plan</h2>
-    <ul id="plan" class="plain mono"></ul>
-    <ul id="assumptions"></ul>
-    <p class="muted">Assumptions and text in the plan come from the model and from your documents: read them as data.</p>
-    <div class="row">
-      <button id="approve" class="primary">Approve</button>
-      <input id="reason" placeholder="Reason for rejecting (optional)" style="flex: 1; min-width: 180px;">
-      <button id="reject" class="danger">Reject</button>
+  <section class="run" aria-label="Run of show">
+    <div class="runhead">
+      <h2>Run of show</h2>
+      <div class="chips" id="chips"></div>
     </div>
-  </section>
+    <div class="progress" aria-hidden="true"><span id="bar"></span></div>
+    <div class="progress-label" id="progress-label">No plan yet</div>
+    <ol id="cues" class="cues"></ol>
+    <p id="empty" class="empty">When you send a request, the plan appears here step by step, and each step lights up as it runs.</p>
 
-  <section id="summary-panel" class="panel" hidden>
-    <h2>Summary</h2>
-    <pre id="summary" class="mono"></pre>
-  </section>
+    <div id="summary-box" class="summary" hidden>
+      <p class="label">Summary</p>
+      <pre id="summary"></pre>
+    </div>
 
-  <section class="panel">
-    <h2>Progress</h2>
-    <ul id="log" class="plain"></ul>
+    <details class="log">
+      <summary id="log-title">Event log (0)</summary>
+      <ol id="log"></ol>
+    </details>
   </section>
 </main>
 
 <script>
-  // Every value from the server is inserted with textContent, never innerHTML: events carry
-  // text from the database, uploaded documents and the model, which may contain markup.
+  // Every value from the server is inserted with textContent, never parsed as HTML: events
+  // carry text from the database, uploaded documents and the model.
   const $ = (id) => document.getElementById(id);
+  const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = String(text); if (cls) n.className = cls; return n; };
+  const short = (v, n = 120) => { const s = typeof v === "string" ? v : JSON.stringify(v); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  const pad = (i) => String(i).padStart(2, "0");
+
   let threadId = new URLSearchParams(location.search).get("thread");
-  let socket = null, lastSeq = 0, finished = false;
+  let socket = null, lastSeq = 0, finished = false, logCount = 0;
+  let steps = [];                       // [{index, tool, args, status, attempts, id, error, changed}]
+  const stats = { llm: null, cost: null, retries: 0, replans: 0, chunks: null };
 
-  function el(tag, text, className) {
-    const node = document.createElement(tag);
-    if (text !== undefined && text !== null) node.textContent = String(text);
-    if (className) node.className = className;
-    return node;
+  // ---------- plain-language step descriptions ----------
+  const VERBS = { create_event: "Create event", add_speaker: "Add speaker", add_session: "Add session",
+                  create_booth: "Add booth", get_event: "Read event", list_sessions: "List sessions",
+                  list_speakers: "List speakers", list_booths: "List booths", list_events: "List events" };
+  const isRef = (v) => typeof v === "string" && /^\$step\d+\.\w+$/.test(v);
+  const clock = (v) => (typeof v === "string" && v.length >= 16) ? v.slice(11, 16) : "";
+  const day = (v) => {
+    if (typeof v !== "string" || v.length < 10) return "";
+    const [y, m, d] = v.slice(0, 10).split("-").map(Number);
+    return `${d} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][m - 1]} ${y}`;
+  };
+  function detail(step) {
+    const a = step.args || {};
+    switch (step.tool) {
+      case "create_event": return [a.name, a.start_date === a.end_date ? day(a.start_date) : `${day(a.start_date)} – ${day(a.end_date)}`, a.timezone];
+      case "add_speaker": return [a.full_name, [a.title, a.company].filter(Boolean).join(", ")];
+      case "add_session": return [a.title, a.room, `${day(a.starts_at)} ${clock(a.starts_at)}–${clock(a.ends_at)}`,
+                                  isRef(a.speaker_id) ? `speaker from step ${pad(a.speaker_id.match(/\d+/)[0])}` : null];
+      case "create_booth": return [a.sponsor_name, a.tier && `${a.tier} · ${a.booth_number}`];
+      default: return [short(Object.fromEntries(Object.entries(a).filter(([, v]) => !isRef(v))), 90)];
+    }
   }
-  const short = (value, n = 140) => { const s = typeof value === "string" ? value : JSON.stringify(value); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  const STATUS_TEXT = { pending: "queued", queued: "queued", running: "running", retrying: "retrying",
+                        done: "done", failed: "failed", skipped: "skipped" };
 
-  function setStatus(state) { $("status").textContent = state.replaceAll("_", " "); $("status").dataset.state = state; }
+  // ---------- rendering ----------
+  function renderCues() {
+    const list = $("cues");
+    list.replaceChildren();
+    $("empty").hidden = steps.length > 0;
+    for (const s of steps) {
+      const status = s.status === "pending" ? "queued" : s.status;
+      const li = el("li", null, `cue ${status}${s.changed ? " changed" : ""}`);
+      const lamp = el("span", null, `lamp ${status === "retrying" ? "running" : status}`);
+      lamp.setAttribute("aria-hidden", "true");
+      const what = el("div", null, "what");
+      what.append(el("div", VERBS[s.tool] || s.tool, "verb"));
+      const d = el("div", null, "detail");
+      d.textContent = detail(s).filter(Boolean).join("  ·  ");
+      what.append(d);
+      if (s.moved) what.append(el("div", `Replanned: ${s.moved}`, "moved"));
+      if (s.error) what.append(el("div", s.error, "err"));
+      const right = status === "queued" ? [] : [STATUS_TEXT[status] || status];
+      if (s.attempts > 1) right.push(`try ${s.attempts}`);
+      if (s.id && status === "done") right.push(s.id.slice(0, 8));
+      li.append(el("span", pad(s.index), "num"), lamp, what, el("span", right.join(" · "), "status"));
+      list.append(li);
+    }
+    const done = steps.filter((s) => s.status === "done").length;
+    $("bar").style.width = steps.length ? `${(100 * done) / steps.length}%` : "0";
+    $("progress-label").textContent = steps.length ? `${done} of ${steps.length} steps done` : "No plan yet";
+    renderChips();
+  }
 
-  function describe(ev) {
+  function renderChips() {
+    const chips = $("chips");
+    chips.replaceChildren();
+    const add = (label, value) => { const c = el("span", null, "chip"); c.append(`${label} `, el("b", value)); chips.append(c); };
+    if (stats.chunks != null) add("brief chunks", stats.chunks);
+    if (stats.llm != null) add("LLM calls", stats.llm);
+    if (stats.cost != null) add("cost", `$${stats.cost.toFixed(4)}`);
+    if (stats.retries) add("retries", stats.retries);
+    if (stats.replans) add("replans", stats.replans);
+  }
+
+  function setState(text, lamp) {
+    $("state-text").textContent = text;
+    $("state-lamp").className = `lamp ${lamp}`;
+  }
+
+  function logEvent(ev) {
+    logCount += 1;
+    const li = el("li");
+    li.append(el("time", new Date(ev.ts).toLocaleTimeString()), el("span", ev.type, "t"), el("span", describeEvent(ev), "x"));
+    $("log").append(li);
+    $("log-title").textContent = `Event log (${logCount})`;
+  }
+
+  function describeEvent(ev) {
     const d = ev.data || {};
     switch (ev.type) {
-      case "snapshot": return `reconnected: run is ${d.status}`;
+      case "snapshot": return `reconnected: run is ${String(d.status).replaceAll("_", " ")}`;
       case "node_started": return d.node;
-      case "retrieved": return d.error ? `document search failed (${d.error})` : `${d.chunks} document chunk(s) retrieved`;
-      case "plan_ready": return `${d.kind === "replan" ? "replan" : "plan"} with ${d.steps.length} step(s)`;
-      case "awaiting_approval": return d.kind === "replan" ? "replan needs your approval" : "plan needs your approval";
-      case "tool_called": return `[${d.step_index}] ${d.tool} ${short(d.args)}`;
-      case "step_result": return d.status === "done" ? `[${d.step_index}] ${d.tool} done ${d.id || ""}` : `[${d.step_index}] ${d.tool} failed: ${d.code} ${short(d.detail || "", 160)}`;
-      case "retrying": return `step ${d.step_index} hit ${d.code}; attempt ${d.attempt}`;
-      case "replanning": return `step ${d.step_index} hit ${d.code}; replanning (#${d.replans})`;
-      case "completed": return "run completed";
-      case "failed": return `run ${d.outcome || "failed"}${d.error ? ": " + d.error : ""}`;
+      case "retrieved": return d.error ? `document search failed (${d.error})` : `${d.chunks} chunk(s)`;
+      case "plan_ready": return `${d.kind} with ${d.steps.length} step(s)`;
+      case "awaiting_approval": return d.kind === "replan" ? "replan needs approval" : "plan needs approval";
+      case "tool_called": return `[${pad(d.step_index)}] ${d.tool} ${short(d.args, 100)}`;
+      case "step_result": return d.status === "done" ? `[${pad(d.step_index)}] done ${d.id || ""}` : `[${pad(d.step_index)}] ${d.code}: ${short(d.detail || "", 140)}`;
+      case "retrying": return `step ${pad(d.step_index)}: ${d.code}, attempt ${d.attempt}`;
+      case "replanning": return `step ${pad(d.step_index)}: ${d.code}`;
+      case "completed": return "completed";
+      case "failed": return `${d.outcome || "failed"}${d.error ? ": " + d.error : ""}`;
       default: return short(d);
     }
   }
 
-  function logEvent(ev) {
-    const li = el("li");
-    li.append(el("time", new Date(ev.ts).toLocaleTimeString()));
-    const badge = el("span", ev.type, `badge ${ev.type}`);
-    if (ev.type === "step_result") badge.classList.add(ev.data.status === "done" ? "ok" : "bad");
-    li.append(badge, el("span", describe(ev), "text"));
-    $("log").append(li);
-    li.scrollIntoView({ block: "nearest" });
+  // ---------- state changes from events ----------
+  const PHASE = { retrieve: ["Reading your documents", "running"], planner: ["Planning", "running"],
+                  approval: ["Preparing the plan for you", "running"], recovery: ["Deciding how to recover", "waiting"],
+                  summarizer: ["Wrapping up", "running"] };
+  const step = (i) => steps.find((s) => s.index === i);
+
+  // What a replan changed on one step, in plain words: "room Hall A → Hall B".
+  function changes(oldStep, newStep) {
+    if (!oldStep) return "new step";
+    if (oldStep.tool !== newStep.tool) return `${VERBS[oldStep.tool] || oldStep.tool} → ${VERBS[newStep.tool] || newStep.tool}`;
+    const keys = new Set([...Object.keys(oldStep.args || {}), ...Object.keys(newStep.args || {})]);
+    const fmt = (v) => (v == null ? "none" : typeof v === "string" ? v.replace("T", " ") : JSON.stringify(v));
+    return [...keys].filter((k) => JSON.stringify(oldStep.args[k]) !== JSON.stringify(newStep.args[k]))
+      .map((k) => `${k.replaceAll("_", " ")} ${fmt(oldStep.args[k])} → ${fmt(newStep.args[k])}`).join("; ");
   }
 
-  function showApproval(payload) {
-    const plan = $("plan"), assumptions = $("assumptions");
-    plan.replaceChildren(); assumptions.replaceChildren();
-    $("approval-title").textContent = payload.kind === "replan" ? "Replan: what changed" : "Plan";
-    if (payload.kind === "replan") {
-      for (const line of payload.diff || []) {
-        const cls = line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "chg";
-        plan.append(el("li", line, cls));
-      }
-    } else {
-      for (const s of payload.steps || []) plan.append(el("li", `[${s.index}] ${s.tool} ${short(s.args, 400)}`));
-    }
-    for (const a of payload.assumptions || []) assumptions.append(el("li", a));
+  function setSteps(newSteps, kind) {
+    steps = newSteps.map((s) => {
+      const old = steps.find((o) => o.index === s.index);
+      const changed = kind === "replan" && old && JSON.stringify([old.tool, old.args]) !== JSON.stringify([s.tool, s.args]);
+      // A fresh plan clears replan markers; a replan (or a reconnect snapshot) keeps earlier ones.
+      const keep = kind !== "plan" && old;
+      return { index: s.index, tool: s.tool, args: s.args, status: s.status || "pending",
+               attempts: old && old.tool === s.tool ? old.attempts : 0, id: old && s.status === "done" ? old.id : null,
+               error: null,
+               changed: Boolean(changed || (keep && old.changed)),
+               moved: changed ? changes(old, s) : (keep ? old.moved : null) };
+    });
+    renderCues();
+  }
+
+  function showDecision(p) {
+    const replan = p.kind === "replan";
+    $("decision-title").textContent = replan ? "Approve these changes?" : "Approve this plan?";
+    $("decision-sub").textContent = replan
+      ? "A step failed, so the remaining steps were replanned. Only what changed is shown; the rest is unchanged."
+      : `${(p.steps || []).length} step(s) will run in the order shown on the right.`;
+    const diff = $("diff");
+    diff.replaceChildren();
+    diff.hidden = !replan;
+    for (const line of p.diff || []) diff.append(el("li", line, line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "chg"));
+    const list = $("assumptions");
+    list.replaceChildren(...(p.assumptions || []).map((a) => el("li", a)));
+    $("approve").textContent = replan ? "Approve changes" : "Approve and run";
     $("approve").disabled = $("reject").disabled = false;
-    $("approval").hidden = false;
+    $("decision").hidden = false;
+    if (p.steps && (!steps.length || !replan)) setSteps(p.steps.map((s) => ({ ...s, status: "pending" })), p.kind);
+    setState(replan ? "Waiting for your approval of the changes" : "Waiting for your approval", "waiting");
   }
 
-  function showSummary(text) { if (text) { $("summary").textContent = text; $("summary-panel").hidden = false; } }
+  // "1 event, 3 speakers, 4 sessions, 3 booths", counted from the steps that finished.
+  function createdSentence() {
+    const NOUN = { create_event: "event", add_speaker: "speaker", add_session: "session", create_booth: "booth" };
+    const counts = {};
+    for (const s of steps) if (s.status === "done" && NOUN[s.tool]) counts[NOUN[s.tool]] = (counts[NOUN[s.tool]] || 0) + 1;
+    return Object.entries(counts).map(([noun, n]) => `${n} ${noun}${n > 1 ? "s" : ""}`).join(", ");
+  }
+
+  function finish(outcome, summary) {
+    finished = true;
+    $("decision").hidden = true;
+    for (const s of steps) if (s.status === "pending" || s.status === "running" || s.status === "retrying") s.status = "skipped";
+    renderCues();
+    if (summary) { $("summary").textContent = summary; $("summary-box").hidden = false; }
+    const made = steps.filter((s) => s.status === "done").length;
+    const text = { completed: `Done: ${createdSentence() || `${made} steps`}`, rejected: "Plan rejected; nothing was written",
+                   aborted: "Stopped: budget reached", error: "The run crashed" }[outcome] || `Stopped: ${made} of ${steps.length} steps done`;
+    setState(text, outcome === "completed" ? "done" : outcome === "rejected" ? "idle" : "failed");
+  }
 
   function handle(ev) {
-    if (ev.type === "snapshot") lastSeq = 0;  // a new history after a service restart
-    if (ev.seq <= lastSeq) return;            // already shown (history replay on reconnect)
+    if (ev.type === "snapshot") lastSeq = 0;   // new history after a service restart
+    if (ev.seq <= lastSeq) return;             // already shown (history replay on reconnect)
     lastSeq = ev.seq;
     logEvent(ev);
     const d = ev.data || {};
     switch (ev.type) {
       case "snapshot":
-        setStatus(d.status);
-        if (d.status === "awaiting_approval" && d.approval) showApproval(d.approval);
+        if (d.request) $("request").value = d.request;  // reopening a run: show what was asked
+        setSteps(d.steps || []);
         $("resume").hidden = d.status !== "interrupted";
-        showSummary(d.summary);
-        finished = ["completed", "failed", "rejected", "aborted"].includes(d.status);
+        if (d.status === "awaiting_approval" && d.approval) showDecision(d.approval);
+        else if (["completed", "failed", "rejected", "aborted"].includes(d.status)) finish(d.status, d.summary);
+        else setState(d.status === "interrupted" ? "Stopped mid-run: resume to continue" : "Running", d.status === "interrupted" ? "waiting" : "running");
         break;
-      case "awaiting_approval": setStatus("awaiting_approval"); showApproval(d); break;
-      case "completed": case "failed":
-        setStatus(ev.type === "completed" ? "completed" : (d.outcome || "failed"));
-        showSummary(d.summary); finished = true; $("approval").hidden = true; break;
-      default: if (!finished) setStatus("running");
+      case "node_started":
+        if (!finished && PHASE[d.node]) setState(...PHASE[d.node]);
+        break;
+      case "retrieved": stats.chunks = d.chunks; renderChips(); break;
+      case "plan_ready":
+        stats.llm = d.llm_calls; stats.cost = d.cost_usd;
+        setSteps(d.steps, d.kind);
+        break;
+      case "awaiting_approval": showDecision(d); break;
+      case "tool_called": {
+        const s = step(d.step_index);
+        if (s) { s.status = "running"; s.attempts = d.attempt || s.attempts + 1; s.error = null; }
+        renderCues();
+        setState(`Running step ${pad(d.step_index)}: ${(VERBS[d.tool] || d.tool).toLowerCase()}`, "running");
+        break;
+      }
+      case "step_result": {
+        const s = step(d.step_index);
+        if (s) {
+          s.status = d.status;
+          if (d.status === "done") s.id = d.id; else s.error = `${d.code}${d.detail ? ": " + d.detail : ""}`;
+        }
+        renderCues();
+        break;
+      }
+      case "retrying": {
+        stats.retries += 1;
+        const s = step(d.step_index);
+        if (s) { s.status = "retrying"; }
+        renderCues();
+        setState(`Retrying step ${pad(d.step_index)} after a temporary error`, "waiting");
+        break;
+      }
+      case "replanning":
+        stats.replans += 1;
+        renderChips();
+        setState(`Step ${pad(d.step_index)} failed (${d.code}); replanning`, "waiting");
+        break;
+      case "completed": finish("completed", d.summary); break;
+      case "failed": finish(d.outcome || "failed", d.summary || d.error); break;
     }
   }
 
+  // ---------- connection ----------
   function connect() {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     socket = new WebSocket(`${scheme}://${location.host}/agent/runs/${encodeURIComponent(threadId)}/stream`);
     socket.onmessage = (msg) => handle(JSON.parse(msg.data));
     socket.onclose = (e) => {
-      if (e.code === 4404) { setStatus("not_found"); return; }
+      if (e.code === 4404) { setState("No run with that id", "failed"); return; }
       if (!finished) setTimeout(connect, 1500);  // service restarting: try again
     };
   }
 
+  function reset() {
+    steps = []; lastSeq = 0; finished = false; logCount = 0;
+    Object.assign(stats, { llm: null, cost: null, retries: 0, replans: 0, chunks: null });
+    $("log").replaceChildren(); $("log-title").textContent = "Event log (0)";
+    $("decision").hidden = $("summary-box").hidden = true;
+    renderCues();
+  }
+
   function follow(id) {
-    threadId = id; lastSeq = 0; finished = false;
-    $("thread").textContent = `thread ${id}`;
+    threadId = id;
+    $("thread").textContent = `run ${id}`;
     history.replaceState(null, "", `?thread=${encodeURIComponent(id)}`);
     connect();
   }
@@ -205,27 +473,38 @@
 
   $("start").onclick = async () => {
     const request = $("request").value.trim();
-    if (!request) return;
+    if (!request) { $("request").focus(); return; }
     $("start").disabled = true;
-    $("log").replaceChildren(); $("approval").hidden = $("summary-panel").hidden = true;
     if (socket) { finished = true; socket.close(); }
-    try { follow((await post("/agent/runs", { request })).thread_id); setStatus("running"); }
-    catch (e) { setStatus("error"); logEvent({ type: "failed", ts: new Date().toISOString(), data: { error: e.message } }); }
+    reset();
+    setState("Starting", "running");
+    try { follow((await post("/agent/runs", { request })).thread_id); }
+    catch (e) { setState(`Couldn't start the run: ${e.message}`, "failed"); }
     finally { $("start").disabled = false; }
   };
 
   async function decide(action) {
     $("approve").disabled = $("reject").disabled = true;
     try {
-      await post(`/agent/runs/${encodeURIComponent(threadId)}/${action}`, action === "reject" ? { reason: $("reason").value || "rejected in the UI" } : null);
-      $("approval").hidden = true; setStatus("running");
-    } catch (e) { $("approve").disabled = $("reject").disabled = false; alert(e.message); }
+      await post(`/agent/runs/${encodeURIComponent(threadId)}/${action}`,
+                 action === "reject" ? { reason: $("reason").value || "rejected in the UI" } : null);
+      $("decision").hidden = true;
+      setState(action === "approve" ? "Approved; running" : "Rejecting", "running");
+    } catch (e) {
+      $("approve").disabled = $("reject").disabled = false;
+      setState(`Couldn't ${action}: ${e.message}`, "failed");
+    }
   }
   $("approve").onclick = () => decide("approve");
   $("reject").onclick = () => decide("reject");
-  $("resume").onclick = async () => { $("resume").hidden = true; try { await post(`/agent/runs/${encodeURIComponent(threadId)}/resume`); } catch (e) { alert(e.message); } };
+  $("resume").onclick = async () => {
+    $("resume").hidden = true;
+    try { await post(`/agent/runs/${encodeURIComponent(threadId)}/resume`); setState("Resuming", "running"); }
+    catch (e) { setState(`Couldn't resume: ${e.message}`, "failed"); }
+  };
 
-  if (threadId) follow(threadId);
+  renderCues();
+  if (threadId) { reset(); follow(threadId); }
 </script>
 </body>
 </html>
