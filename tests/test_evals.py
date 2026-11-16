@@ -200,3 +200,14 @@ def test_report_lists_known_gaps_as_failures() -> None:
     table = render(results)
     assert "| impossible | ❌ |" in table and "**0/1 cases passed**" in table
     assert "- `impossible`: partial_policy missing" in table
+
+
+def test_update_readme_replaces_only_the_marked_section(tmp_path) -> None:
+    from evals.report import END, START, update_readme
+
+    readme = tmp_path / "README.md"
+    readme.write_text(f"# Title\n\n{START}\nold table\n{END}\n\n## Next\n")
+    update_readme("| new | table |", readme)
+    assert readme.read_text() == f"# Title\n\n{START}\n| new | table |\n{END}\n\n## Next\n"
+    update_readme("| newer |", readme)  # idempotent: markers survive
+    assert readme.read_text().count(START) == 1 and "| newer |" in readme.read_text()

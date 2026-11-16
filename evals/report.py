@@ -1,13 +1,17 @@
 """Render eval results as a Markdown table (SPEC §12).
 
-    uv run python -m evals.report        # re-print the latest results
+    uv run python -m evals.report                    # re-print the latest results
+    uv run python -m evals.report --update-readme    # put them in README.md (between the markers)
 """
 
+import argparse
 import json
 from pathlib import Path
 from typing import Any
 
 RESULTS = Path("evals/results")
+README = Path("README.md")
+START, END = "<!-- eval-results:start -->", "<!-- eval-results:end -->"
 
 
 def _money(x: float | None) -> str:
@@ -71,8 +75,26 @@ def save(results: dict[str, Any]) -> str:
     return table
 
 
+def update_readme(table: str, readme: Path = README) -> None:
+    """Replace the text between the eval-results markers with `table`, so the README's
+    numbers always come from a real run instead of being typed by hand."""
+    text = readme.read_text()
+    if START not in text or END not in text:
+        raise SystemExit(f"{readme} has no {START} ... {END} markers")
+    before, rest = text.split(START, 1)
+    _, after = rest.split(END, 1)
+    readme.write_text(f"{before}{START}\n{table}\n{END}{after}")
+
+
 def main() -> None:
-    print(render(json.loads((RESULTS / "latest.json").read_text())))
+    parser = argparse.ArgumentParser(description="Print the latest eval results")
+    parser.add_argument("--update-readme", action="store_true", help="also write them into README.md")
+    args = parser.parse_args()
+    table = render(json.loads((RESULTS / "latest.json").read_text()))
+    print(table)
+    if args.update_readme:
+        update_readme(table)
+        print(f"\nUpdated {README}.")
 
 
 if __name__ == "__main__":
