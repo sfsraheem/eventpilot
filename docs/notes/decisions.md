@@ -19,3 +19,19 @@ Every tool call the executor makes writes an `agent_actions` row *before* the ne
 - `target_type` / `target_id`: the object a successful create made.
 
 Rollback targets are `status='ok' AND target_id IS NOT NULL ORDER BY seq DESC`. "Reused" needs no column: reusing an object makes no create action.
+
+## For Milestone 4: replanning and approval
+
+Agreed after the Milestone 3 review. **Approval belongs to a specific plan, not to a run.** A replan is a new plan, and unlike the first one, it was written after the model saw tool output that may be untrusted.
+
+1. **Completed steps are frozen.** A replan only covers the remaining steps. `validate_plan` rejects a replan that changes or repeats a step that already succeeded.
+2. **Approve only on change, and show a diff.** If anything in the remaining steps differs (tool, arguments, added or removed steps), the person approves a **diff** against the last approved plan, not the whole plan again.
+3. **An unchanged replan is a failure, not a free retry.** Retries never go through the planner: retry means "same step, same arguments" after a *temporary* error (5xx, `api_unreachable`). Replans happen after deterministic 422s, so the same remaining steps would fail again. Record it as "replan made no progress", count it against the limit, and stop.
+4. **Give the replanner as little as possible.** Send the step index, the tool, the error code, and facts built from **typed fields** (room, times, booth numbers). Any free text (titles, names, `detail`) goes inside a block marked "data, not instructions". Never send raw API response bodies.
+5. **At most 2 replans per run.** After that, stop: offer rollback or hand back to a person. This prevents loops and approval fatigue.
+6. **Unattended runs fail closed.** Approval is a policy: `human` (the default; a changed replan with no one to approve it stops the run) or `auto`. Only the eval runner may pass `auto`, and the policy is recorded on the run.
+
+## For Milestone 4: crash safety
+
+7. **Write-ahead action rows.** Commit an `agent_actions` row as `pending` *before* the tool call, then update it to `ok` / `error`. LangGraph re-runs a node that was interrupted by a crash. On resume, a `pending` row means "reconcile": check whether the object exists (by its natural key) before calling again. Example: a re-run `create_booth` returns 422 `duplicate_booth_number` even though the first call succeeded, so don't trust that error blindly.
+8. **Check types and enums before the first write.** `validate_plan` checks each step's arguments against the tool's `inputSchema` with `jsonschema` (unresolved `$stepN.field` values are skipped), so for example `tier: "platinum"` fails before step 0 runs, not after steps 0–4 have created records.

@@ -1,7 +1,10 @@
 """Command-line runner (the FastAPI/WebSocket runner arrives in Milestone 5).
 
     uv run python -m agent.run "Set up a 1-day meetup called PyDubai on 2027-04-10 with 3 sessions"
-    uv run python -m agent.run --yes "..."     # skip the confirmation prompt
+
+Every plan, and every replan that changes something, needs your approval at the prompt.
+There is no auto-approve flag here: only the eval runner may use policy "auto".
+If input ends (EOF) at an approval prompt, the plan counts as rejected (fail closed).
 
 Needs the Event API running (uvicorn app.main:app --port 8000).
 """
@@ -12,83 +15,91 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
+from langgraph.types import Command
+
+from agent.checkpoint import memory_checkpointer
 from agent.config import get_agent_settings
-from agent.graph import build_graph, recursion_limit
+from agent.graph import build_graph, run_config
 from agent.llm import get_chat_model
-from agent.state import AgentState
 from agent.tools import load_schema_doc, load_tool_specs, make_tool_caller, mcp_session
 from app.db import SessionLocal
 from observability.run_logger import RunLogger
 
 
-def print_plan(state: AgentState) -> None:
-    print("\n=== Plan ===")
-    for s in state["plan"]:
-        print(f"  [{s.index}] {s.tool}({json.dumps(s.args, ensure_ascii=False)})")
-    for a in state.get("assumptions", []):
+def show_approval_request(payload: dict[str, Any]) -> None:
+    if payload["kind"] == "replan":
+        print("\n=== Replan: changes to the remaining steps ===")
+        for line in payload["diff"]:
+            print(f"  {line}")
+    else:
+        print("\n=== Plan ===")
+        for s in payload["steps"]:
+            print(f"  [{s['index']}] {s['tool']}({json.dumps(s['args'], ensure_ascii=False)})")
+    for a in payload.get("assumptions", []):
         print(f"  assumption: {a}")
 
 
-async def ask_confirm(state: AgentState) -> bool:
-    print_plan(state)
-    answer = await asyncio.to_thread(input, "\nExecute this plan? [y/N] ")
-    return answer.strip().lower() in {"y", "yes"}
+async def ask_decision(kind: str) -> dict[str, str]:
+    try:
+        answer = await asyncio.to_thread(input, f"\nApprove this {kind}? [y/N] ")
+    except EOFError:
+        print("\n(no input: treating as rejected)")
+        return {"action": "reject", "reason": "no approver available (input closed)"}
+    if answer.strip().lower() in {"y", "yes"}:
+        return {"action": "approve"}
+    return {"action": "reject", "reason": "rejected at the prompt"}
 
 
-async def run_request(request: str, auto_approve: bool) -> AgentState:
+async def run_request(request: str) -> dict[str, Any]:
     settings = get_agent_settings()
+    limits = settings.limits()
     logger = RunLogger(SessionLocal)
     started = datetime.now(timezone.utc)
+    thread_id = str(uuid.uuid4())
+    config = run_config(thread_id, limits)
 
     async with mcp_session("agent", settings.event_api_url) as session:
-        tools = await load_tool_specs(session)
-        schema_doc = await load_schema_doc(session)
         graph = build_graph(
             llm=get_chat_model(settings),
-            tools=tools,
-            schema_doc=schema_doc,
+            tools=await load_tool_specs(session),
+            schema_doc=await load_schema_doc(session),
             call_tool=make_tool_caller(session),
+            checkpointer=memory_checkpointer(),  # Postgres in Milestone 4b
+            limits=limits,
+            model=settings.llm_model,
             logger=logger,
-            confirm=None if auto_approve else ask_confirm,
-            max_steps=settings.max_steps,
         )
-        thread_id = str(uuid.uuid4())
-        run_id = logger.start_run(thread_id, request)
-        state: AgentState = await graph.ainvoke(
-            {"request": request, "run_id": run_id},
-            config={"recursion_limit": recursion_limit(settings.max_steps)},
-        )
+        run_id = logger.start_run(thread_id, request, approval_policy="human")
+        result = await graph.ainvoke(
+            {"request": request, "run_id": run_id, "approval_policy": "human"}, config)
+
+        # Each interrupt is an approval request; answer it and resume the same thread.
+        while result.get("__interrupt__"):
+            payload = result["__interrupt__"][0].value
+            show_approval_request(payload)
+            decision = await ask_decision(payload["kind"])
+            result = await graph.ainvoke(Command(resume=decision), config)
+
+        state = (await graph.aget_state(config)).values
 
     logger.finish_run(run_id, state, started)
     return state
 
 
-def print_report(state: AgentState) -> None:
-    if plan := state.get("plan"):
-        print("\n=== Steps ===")
-        for s in plan:
-            detail = s.error if s.status == "failed" else ""
-            print(f"  [{s.index}] {s.status:8} {s.tool} {detail}")
-    if state.get("created_ids"):
-        print("\n=== Created ===")
-        for k, v in state["created_ids"].items():
-            print(f"  {k}: {v}")
-    if state.get("error"):
-        print(f"\nRun failed: {state['error']}")
-    print(f"\nTokens: {state.get('input_tokens', 0)} in / {state.get('output_tokens', 0)} out")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run an EventPilot request")
     parser.add_argument("request")
-    parser.add_argument("--yes", action="store_true", help="execute without asking")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
-    state = asyncio.run(run_request(args.request, auto_approve=args.yes))
-    if args.yes:
-        print_plan(state)
-    print_report(state)
+    state = asyncio.run(run_request(args.request))
+
+    print("\n=== Steps ===")
+    for s in state.get("plan", []):
+        print(f"  [{s.index}] {s.status:8} {s.tool} {s.error or ''}")
+    print("\n=== Summary ===")
+    print(state.get("summary", ""))
 
 
 if __name__ == "__main__":

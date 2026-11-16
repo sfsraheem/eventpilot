@@ -26,9 +26,10 @@ class RunLogger:
     def __init__(self, session_factory: sessionmaker) -> None:
         self._sessions = session_factory
 
-    def start_run(self, thread_id: str, request: str) -> str:
+    def start_run(self, thread_id: str, request: str, approval_policy: str = "human") -> str:
         with self._sessions() as db, db.begin():
-            run = AgentRun(thread_id=thread_id, request_text=request, status="running")
+            run = AgentRun(thread_id=thread_id, request_text=request, status="running",
+                           approval_policy=approval_policy)
             db.add(run)
         return str(run.id)
 
@@ -68,19 +69,22 @@ class RunLogger:
     def finish_run(self, run_id: str, state: dict[str, Any], started: datetime) -> None:
         plan = state.get("plan") or []
         failed = sum(1 for s in plan if s.status == "failed")
-        success = bool(plan) and not state.get("error") and all(s.status == "done" for s in plan)
+        outcome = state.get("outcome") or "failed"
         now = datetime.now(timezone.utc)
         with self._sessions() as db, db.begin():
             run = db.get(AgentRun, uuid.UUID(run_id))
             assert run is not None
-            run.status = "completed" if success else "failed"
-            run.success = success
+            run.status = outcome  # completed | failed | rejected | aborted
+            run.success = outcome == "completed"
             run.plan_json = [s.model_dump() for s in plan]
             run.total_steps = len(plan)
             run.failed_steps = failed
             run.hallucinated_tools = state.get("hallucinated_tools", 0)
+            run.retries = state.get("retries", 0)
+            run.replans = state.get("replans", 0)
+            run.cost_usd = state.get("cost_usd", 0.0)
             run.input_tokens = state.get("input_tokens", 0)
             run.output_tokens = state.get("output_tokens", 0)
             run.latency_ms = int((now - started).total_seconds() * 1000)
-            run.final_summary = state.get("error")
+            run.final_summary = state.get("summary") or state.get("error")
             run.finished_at = now
