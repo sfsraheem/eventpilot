@@ -12,10 +12,12 @@ from fastapi.responses import JSONResponse
 class ApiError(Exception):
     status_code: int = 422
 
-    def __init__(self, error: str, detail: str) -> None:
+    def __init__(self, error: str, detail: str, status_code: int | None = None) -> None:
         super().__init__(detail)
         self.error = error
         self.detail = detail
+        if status_code is not None:
+            self.status_code = status_code
 
 
 class RuleViolation(ApiError):

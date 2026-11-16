@@ -35,3 +35,8 @@ Agreed after the Milestone 3 review. **Approval belongs to a specific plan, not 
 
 7. **Write-ahead action rows.** Commit an `agent_actions` row as `pending` *before* the tool call, then update it to `ok` / `error`. LangGraph re-runs a node that was interrupted by a crash. On resume, a `pending` row means "reconcile": check whether the object exists (by its natural key) before calling again. Example: a re-run `create_booth` returns 422 `duplicate_booth_number` even though the first call succeeded, so don't trust that error blindly.
 8. **Check types and enums before the first write.** `validate_plan` checks each step's arguments against the tool's `inputSchema` with `jsonschema` (unresolved `$stepN.field` values are skipped), so for example `tier: "platinum"` fails before step 0 runs, not after steps 0–4 have created records.
+
+## Backlog (from the Milestone 4b review)
+
+- **Rollback preflight.** Before the first delete, fetch the API's `/openapi.json` and check that every needed delete operation exists (`delete` on `/sessions/{session_id}`, `/booths/{booth_id}`, `/speakers/{speaker_id}`, `/events/{event_id}`). If one is missing, stop before deleting anything and name what's missing. Check capabilities, not the version string: `FastAPI(version="0.1.0")` is hard-coded, so two different builds report the same version. That's how the first live rollback hit an older API and got a 405 halfway through.
+- **Idempotency keys on create endpoints.** Use the write-ahead `agent_actions` row id as an `Idempotency-Key`; the API stores key → resource and returns the same resource on a repeat. This makes reconciliation exact instead of a heuristic (natural keys) for events, speakers and sessions.

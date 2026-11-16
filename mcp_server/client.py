@@ -58,6 +58,10 @@ class EventApiClient:
     async def delete_event(self, event_id: str) -> None:
         await self._request("DELETE", f"/events/{event_id}")
 
+    # ---- documents ----
+    async def search_documents(self, body: dict) -> list[dict]:
+        return await self._request("POST", "/documents/search", body)
+
     # ---- speakers ----
     async def add_speaker(self, event_id: str, body: dict) -> dict:
         return await self._request("POST", f"/events/{event_id}/speakers", body)

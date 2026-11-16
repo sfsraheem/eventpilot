@@ -46,6 +46,8 @@ class StoreTools:
         self.crash = crash
 
     async def __call__(self, name: str, args: dict[str, Any]) -> ToolOutcome:
+        if name == "search_documents":  # retrieval: not a plan step, no documents here
+            return ToolOutcome(ok=True, data={"items": []})
         self.calls.append(name)
         if self.crash == (name, "before"):
             self.crash = None
@@ -93,8 +95,10 @@ async def resume(thread_id: str, tools: StoreTools, logger: RunLogger) -> dict:
 
 
 def actions(session_factory: sessionmaker, run_id: str) -> list[tuple[int, str, str, str | None]]:
+    """Plan-step rows only (step_index >= 0), oldest first."""
     with session_factory() as db:
-        rows = db.scalars(select(AgentAction).where(AgentAction.run_id == uuid.UUID(run_id))
+        rows = db.scalars(select(AgentAction).where(AgentAction.run_id == uuid.UUID(run_id),
+                                                    AgentAction.step_index >= 0)
                           .order_by(AgentAction.seq)).all()
         return [(r.step_index, r.tool_name, r.status, r.error_message) for r in rows]
 

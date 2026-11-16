@@ -14,11 +14,15 @@ dependencies = [
     "langgraph==1.2.22",
     "langgraph-checkpoint-postgres==3.2.1",
     "mcp==1.30.0",
+    "openai==3.51.0",
     "pgvector==0.5.1",
     "psycopg[binary]==3.3.9",
     "pydantic==2.14.3",
     "pydantic-settings==2.16.2",
+    "pypdf==7.1.0",
+    "python-multipart==0.0.33",
     "sqlalchemy==2.1.8",
+    "tiktoken==0.14.0",
     "uvicorn==0.54.0",
 ]
 

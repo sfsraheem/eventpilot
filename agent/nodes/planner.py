@@ -7,9 +7,12 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from agent.config import Limits
 from agent.guardrails import budget_exceeded, validate_plan
 from agent.pricing import cost_usd
-from agent.prompts import planner_system_prompt, replan_message
+from agent.prompts import initial_message, planner_system_prompt, replan_message
 from agent.state import AgentState, Plan, PlannedStep, PlanOutput, Step
 from agent.tools import ToolSpec
+
+
+NOT_PLANNABLE = {"search_documents"}
 
 
 def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, limits: Limits, model: str):
@@ -25,6 +28,9 @@ def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, lim
     # Native structured outputs (JSON schema). Forced tool calling, LangChain's default,
     # returns a 400 on Claude Sonnet 5.5.
     structured = llm.with_structured_output(PlanOutput, method="json_schema", include_raw=True)
+    # Retrieval happens before planning (retrieve node). In plan-then-execute a search
+    # step's results could never change the plan, so the planner doesn't get the tool.
+    tools = [t for t in tools if t.name not in NOT_PLANNABLE]
     tool_schemas = {t.name: t.input_schema for t in tools}
     system = planner_system_prompt(tools, schema_doc)
 
@@ -35,7 +41,8 @@ def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, lim
         old_tail = plan_before[start:] if start is not None else []
 
         if start is None:
-            messages: list[BaseMessage] = [SystemMessage(system), HumanMessage(state["request"])]
+            messages: list[BaseMessage] = [SystemMessage(system), HumanMessage(initial_message(
+                state["request"], state.get("context", []), state.get("retrieval_error")))]
         else:
             messages = [SystemMessage(system), HumanMessage(
                 replan_message(state["request"], frozen, state["failure"], old_tail))]
