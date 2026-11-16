@@ -1,12 +1,13 @@
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import rules
 from app.db import get_db
-from app.errors import NotFound
+from app.errors import Conflict, NotFound
 from app.models import Booth, Event, EventSession, Speaker
 from app.schemas import EventCreate, EventDetail, EventRead, EventUpdate
 
@@ -73,3 +74,21 @@ def update_event(
         setattr(event, field, value)
     db.commit()
     return _detail(db, event)
+
+
+@router.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event(event_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+    """Delete an event that has no speakers, sessions or booths left (409 otherwise)."""
+    event = get_event_or_404(db, event_id, lock=True)
+    counts = {name: _count(db, model, event.id) for name, model in
+              (("speakers", Speaker), ("sessions", EventSession), ("booths", Booth))}
+    if any(counts.values()):
+        left = ", ".join(f"{n} {name}" for name, n in counts.items() if n)
+        raise Conflict("event_has_children", f"Event {event.id} still has {left}; delete those first")
+    db.delete(event)
+    try:
+        db.commit()
+    except IntegrityError:  # a child was added after our count: the FK (RESTRICT) refuses
+        db.rollback()
+        raise Conflict("event_has_children", f"Event {event.id} still has children; delete those first")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

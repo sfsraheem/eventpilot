@@ -51,12 +51,17 @@ class Event(Base):
     created_at: Mapped[datetime] = _now()
 
 
+# Children of an event use ON DELETE RESTRICT (not CASCADE): deleting an event, or a
+# speaker still assigned to a session, fails with 409 instead of silently removing rows
+# nobody asked to delete. Rollback deletes children first, newest first.
+
+
 class Speaker(Base):
     __tablename__ = "speakers"
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     event_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("events.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("events.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)
     title: Mapped[str | None] = mapped_column(String(200))
@@ -72,7 +77,7 @@ class EventSession(Base):
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     event_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("events.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("events.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
@@ -80,7 +85,7 @@ class EventSession(Base):
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     room: Mapped[str] = mapped_column(String(100), nullable=False)
     speaker_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("speakers.id", ondelete="SET NULL")
+        ForeignKey("speakers.id", ondelete="RESTRICT")
     )
 
 
@@ -92,7 +97,7 @@ class Booth(Base):
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     event_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("events.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("events.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     sponsor_name: Mapped[str] = mapped_column(String(200), nullable=False)
     tier: Mapped[str] = mapped_column(
@@ -178,7 +183,7 @@ class AgentAction(Base):
     args_json: Mapped[dict | None] = mapped_column(JsonType)
     result_json: Mapped[dict | None] = mapped_column(JsonType)
     status: Mapped[str] = mapped_column(
-        Enum("ok", "error", "skipped", name="action_status"), nullable=False
+        Enum("pending", "ok", "error", "skipped", name="action_status"), nullable=False
     )
     error_message: Mapped[str | None] = mapped_column(Text)
     # What a successful create made, e.g. ("session", <uuid>). Null for reads and failures.

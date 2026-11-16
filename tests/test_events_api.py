@@ -78,3 +78,21 @@ def test_patch_cannot_strand_existing_sessions(client: TestClient) -> None:
     assert r.status_code == 422
     assert r.json()["error"] == "sessions_outside_dates"
     assert "Keynote" in r.json()["detail"]
+
+
+def test_delete_empty_event(client: TestClient) -> None:
+    event = make_event(client)
+    assert client.delete(f"/events/{event['id']}").status_code == 204
+    assert client.get(f"/events/{event['id']}").status_code == 404
+    assert client.delete(f"/events/{event['id']}").status_code == 404
+
+
+def test_event_with_children_cannot_be_deleted(client: TestClient) -> None:
+    event = make_event(client)
+    client.post(f"/events/{event['id']}/sessions", json=session_body())
+    client.post(f"/events/{event['id']}/booths", json={"sponsor_name": "A", "tier": "gold", "booth_number": "1"})
+    r = client.delete(f"/events/{event['id']}")
+    assert r.status_code == 409
+    assert r.json()["error"] == "event_has_children"
+    assert "1 sessions" in r.json()["detail"] and "1 booths" in r.json()["detail"]
+    assert client.get(f"/events/{event['id']}").status_code == 200

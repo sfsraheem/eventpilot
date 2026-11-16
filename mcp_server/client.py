@@ -52,12 +52,21 @@ class EventApiClient:
     async def get_event(self, event_id: str) -> dict:
         return await self._request("GET", f"/events/{event_id}")
 
+    async def list_events(self) -> list[dict]:
+        return await self._request("GET", "/events")
+
+    async def delete_event(self, event_id: str) -> None:
+        await self._request("DELETE", f"/events/{event_id}")
+
     # ---- speakers ----
     async def add_speaker(self, event_id: str, body: dict) -> dict:
         return await self._request("POST", f"/events/{event_id}/speakers", body)
 
     async def list_speakers(self, event_id: str) -> list[dict]:
         return await self._request("GET", f"/events/{event_id}/speakers")
+
+    async def delete_speaker(self, speaker_id: str) -> None:
+        await self._request("DELETE", f"/speakers/{speaker_id}")
 
     # ---- sessions ----
     async def add_session(self, event_id: str, body: dict) -> dict:
