@@ -69,7 +69,8 @@ class RunLogger:
             action.target_id = uuid.UUID(target_id) if target_id else None
 
     def last_action(self, run_id: str, step_index: int) -> dict[str, Any] | None:
-        """The most recent row for this step: {"seq", "status", "tool", "created_at"}."""
+        """The most recent row for this step: {"seq", "status", "tool", "created_at", "result"}
+        (`result` is the error envelope for failed calls)."""
         with self._sessions() as db:
             action = db.scalars(select(AgentAction).where(
                 AgentAction.run_id == uuid.UUID(run_id), AgentAction.step_index == step_index)
@@ -77,7 +78,7 @@ class RunLogger:
             if action is None:
                 return None
             return {"seq": action.seq, "status": action.status, "tool": action.tool_name,
-                    "created_at": action.created_at}
+                    "created_at": action.created_at, "result": action.result_json}
 
     def log_action(
         self,

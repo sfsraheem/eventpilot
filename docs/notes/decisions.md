@@ -46,3 +46,19 @@ Agreed after the Milestone 3 review. **Approval belongs to a specific plan, not 
 - **Enumeration requests skip top-k.** Tag chunks with `section_type` at ingest from the heading path (every bio chunk's path contains `## Confirmed speakers`, so a heading rule is enough, no LLM). Answer "all speakers" with a filter that returns every chunk of that type. Top-k is the wrong shape for a set question.
 - **Coverage line at approval:** for example "speakers in plan: 4 · speaker sections in the brief: 5", counted by code (`### ` headings under the speakers heading). It would have caught the plain top-5 run, where the planner claimed the brief had only 2.
 - **Milestone 6 eval metrics:** measure **context recall** (did retrieval surface every gold chunk?) **separately** from extraction quality (given the request, were the right items used?), plus a **false-absence rate** (answers that state a count, or say "only", below the truth). Faithfulness metrics can't catch omissions, because every stated fact is grounded.
+
+## Backlog (from the Milestone 5b review)
+
+- **Checkpointer connection pool.** `AsyncPostgresSaver.from_conn_string` opens one connection and guards every read and write with an `asyncio.Lock`, so all runs' checkpoint writes are serialized, and one broken connection fails every run. Pass a `psycopg_pool.AsyncConnectionPool` instead (no lock with a pool).
+- **Put the replan's cause in its approval payload.** After a restart, the `snapshot` shows the replan diff but not *why* (the failure lives only in `state["failures"]` and in events). Add the last failure (step, code, typed facts) to the interrupt payload, so it's part of the state.
+- **`run_events` table** (append-only, written in the same transaction as the state change, published after commit) for full event history and audits. Its `actor` column needs authentication on `/approve` first.
+
+## Backlog (from the Milestone 6a review)
+
+- **`partial_policy`** for requests that are only partly feasible (agreed after the 6a review; the evals `impossible` and `mixed` track it as a known gap):
+  - `all_or_nothing` (the default under `auto` approval): if anything is infeasible, write nothing; status `rejected_infeasible`.
+  - `partial_with_approval` (`human`): the plan lists what's left out and why; the person approves the subset; status `partial`.
+  - `partial_allowed`: only by explicit opt-in in the request ("do what you can").
+  - The plan schema gets `dropped_requirements: [{requirement, reason_code}]`, with `reason_code` as an enum (`unsupported`, `conflict`, `missing_info`). Since the model reports it about itself, back it with code checks wherever the request can be parsed (e.g. "3 sessions" against the planned `add_session` steps).
+  - A partial result must **never** report `completed`. New terminal statuses: `partial`, `rejected_infeasible`, `rolled_back`.
+- **Eval process:** keep agent changes and eval changes in separate PRs; every eval change states its reason from the spec; keep failed runs on record; run the old agent against a changed eval; add a held-out case set that nobody tunes against.

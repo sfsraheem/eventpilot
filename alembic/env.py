@@ -9,7 +9,9 @@ from app.db import Base
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers=False: running migrations in-process (tests, the eval runner)
+    # must not silently switch off loggers that already exist, e.g. eventpilot.nodes.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Tests pass their own URL via config.set_main_option; otherwise use .env.
 if not config.get_main_option("sqlalchemy.url"):

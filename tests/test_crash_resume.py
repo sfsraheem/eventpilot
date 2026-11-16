@@ -169,3 +169,60 @@ async def test_crash_while_waiting_for_approval_resumes_the_same_plan(session_fa
         await graph.ainvoke(Command(resume={"action": "approve"}), config)
         final = (await graph.aget_state(config)).values
     assert final["outcome"] == "completed" and tools.calls == ["create_event", "create_booth"]
+
+
+# ---------------------------------------------------------------- retry after an uncertain write (Milestone 6a)
+class FaultyStore(StoreTools):
+    """create_booth fails once: before the write ("not sent") or after it ("response lost")."""
+
+    def __init__(self, when: str, error: dict[str, Any]) -> None:
+        super().__init__()
+        self.when, self.error, self.fired = when, error, 0
+
+    async def __call__(self, name: str, args: dict[str, Any]) -> ToolOutcome:
+        if name == "create_booth" and not self.fired:
+            self.fired = 1
+            if self.when == "before":
+                self.calls.append(name)
+                return ToolOutcome(ok=False, error=self.error)
+            await super().__call__(name, args)  # the API commits the booth...
+            return ToolOutcome(ok=False, error=self.error)  # ...but we never hear back
+        return await super().__call__(name, args)
+
+
+async def _run_auto(tools: StoreTools, session_factory: sessionmaker) -> tuple[dict, str]:
+    from agent.checkpoint import memory_checkpointer
+
+    logger = RunLogger(session_factory)
+    run_id = logger.start_run("t", "r", approval_policy="auto")
+    graph = build_graph(FakeLLM([EVENT, BOOTH]), TOOLS, "s", tools, memory_checkpointer(), LIMITS, MODEL, logger)  # type: ignore[arg-type]
+    config = run_config(str(uuid.uuid4()), LIMITS)
+    await graph.ainvoke({"request": "r", "run_id": run_id, "approval_policy": "auto"}, config)
+    return (await graph.aget_state(config)).values, run_id
+
+
+LOST = {"error": "api_response_lost", "detail": "read timed out", "status": 503}
+SERVER_ERROR = {"error": "http_error", "detail": "Internal Server Error", "status": 500}
+NOT_SENT = {"error": "api_unreachable", "detail": "connection refused", "status": 503}
+
+
+@pytest.mark.parametrize("error", [LOST, SERVER_ERROR], ids=["response_lost", "5xx_after_write"])
+async def test_retry_after_a_possible_write_reconciles_instead_of_recreating(
+        error: dict, session_factory: sessionmaker) -> None:
+    tools = FaultyStore("after", error)
+    state, run_id = await _run_auto(tools, session_factory)
+    assert tools.fired == 1                                  # the fault really happened
+    assert state["outcome"] == "completed" and state["retries"] == 1
+    assert tools.count("booths") == 1                        # no duplicate
+    assert tools.calls.count("create_booth") == 1            # never re-created blindly
+    rows = actions(session_factory, run_id)
+    booth_rows = [r for r in rows if r[1] == "create_booth"]
+    assert [r[2] for r in booth_rows] == ["ok"] and "reconciled" in booth_rows[0][3]  # original row corrected
+
+
+async def test_retry_after_not_sent_creates_again(session_factory: sessionmaker) -> None:
+    tools = FaultyStore("before", NOT_SENT)
+    state, run_id = await _run_auto(tools, session_factory)
+    assert state["outcome"] == "completed" and tools.fired == 1
+    assert tools.count("booths") == 1 and tools.calls.count("create_booth") == 2  # nothing to find: real retry
+    assert [r[2] for r in actions(session_factory, run_id) if r[1] == "create_booth"] == ["error", "ok"]

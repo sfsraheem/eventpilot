@@ -194,6 +194,11 @@ async def production_manager() -> AsyncIterator[RunManager]:
     from app.config import get_settings
     from app.db import SessionLocal
 
+    from observability.logging import configure_logging
+    from observability.tracing import configure_langsmith
+
+    configure_logging()
+    configure_langsmith()
     settings = get_agent_settings()
     limits = settings.limits()
     logger = RunLogger(SessionLocal)

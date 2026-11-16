@@ -33,6 +33,7 @@ from agent.nodes.validator import validator
 from agent.state import AgentState, Step
 from agent.tools import ToolCaller, ToolSpec
 from observability.run_logger import RunLogger
+from observability.timing import timed
 
 
 def after_planner(state: AgentState) -> str:
@@ -65,13 +66,13 @@ def build_graph(
     logger: RunLogger | None = None,
 ):
     g = StateGraph(AgentState)
-    g.add_node("retrieve", make_retrieve(call_tool, logger))
-    g.add_node("planner", make_planner(llm, tools, schema_doc, limits, model))
-    g.add_node("approval", approval)
-    g.add_node("executor", make_executor(call_tool, logger))
-    g.add_node("validator", validator)
-    g.add_node("recovery", make_recovery(limits))
-    g.add_node("summarizer", summarizer)
+    g.add_node("retrieve", timed("retrieve", make_retrieve(call_tool, logger)))
+    g.add_node("planner", timed("planner", make_planner(llm, tools, schema_doc, limits, model)))
+    g.add_node("approval", timed("approval", approval))
+    g.add_node("executor", timed("executor", make_executor(call_tool, logger)))
+    g.add_node("validator", timed("validator", validator))
+    g.add_node("recovery", timed("recovery", make_recovery(limits)))
+    g.add_node("summarizer", timed("summarizer", summarizer))
 
     g.add_edge(START, "retrieve")
     g.add_edge("retrieve", "planner")
@@ -84,12 +85,17 @@ def build_graph(
     return g.compile(checkpointer=checkpointer)
 
 
-def run_config(thread_id: str, limits: Limits) -> dict[str, Any]:
+def run_config(thread_id: str, limits: Limits, run_name: str = "eventpilot-run",
+               tags: list[str] | None = None, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
     """LangGraph counts every node run against recursion_limit (default 25). Each step
     costs executor + validator, each retry adds recovery, and each replan can rerun the
     tail, so size the limit from the budgets."""
     per_attempt = limits.max_steps * 2 * (limits.max_retries_per_step + 1)
     return {
         "configurable": {"thread_id": thread_id},
+        # Used by LangSmith tracing when it's on; ignored otherwise.
+        "run_name": run_name,
+        "tags": tags or [],
+        "metadata": {"thread_id": thread_id, **(metadata or {})},
         "recursion_limit": per_attempt * (limits.max_replans + 1) + 20,
     }
