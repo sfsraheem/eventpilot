@@ -24,6 +24,12 @@ class RuleViolation(ApiError):
     status_code = 422
 
 
+class Conflict(ApiError):
+    """The request is valid but the current state forbids it (409)."""
+
+    status_code = 409
+
+
 class NotFound(ApiError):
     status_code = 404
 

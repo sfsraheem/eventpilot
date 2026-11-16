@@ -20,9 +20,9 @@ from mcp_server.server import Mode, build_server
 
 pytestmark = pytest.mark.anyio
 
-READ = {"get_event", "list_sessions", "list_speakers", "list_booths"}
+READ = {"get_event", "list_events", "list_sessions", "list_speakers", "list_booths"}
 WRITE = {"create_event", "add_speaker", "add_session", "create_booth"}
-DELETE = {"delete_session", "delete_booth"}
+DELETE = {"delete_session", "delete_booth", "delete_speaker", "delete_event"}
 
 EVENT_ARGS = {
     "name": "DevSummit",
@@ -163,3 +163,22 @@ async def test_unreachable_api_is_reported_as_transient() -> None:
     with pytest.raises(EventApiError) as exc:
         await api.get_event("00000000-0000-0000-0000-000000000000")
     assert (exc.value.error, exc.value.status) == ("api_unreachable", 503)
+
+
+
+async def test_rollback_mode_delete_order_and_409(api_app: FastAPI) -> None:
+    async with connect(api_app, "agent") as s:
+        eid = ok(await s.call_tool("create_event", EVENT_ARGS))["id"]
+        spk = ok(await s.call_tool("add_speaker", {"event_id": eid, "full_name": "Ali"}))["id"]
+        ses = ok(await s.call_tool("add_session", {
+            "event_id": eid, "title": "Keynote", "room": "A", "speaker_id": spk,
+            "starts_at": "2027-03-10T10:00:00", "ends_at": "2027-03-10T11:00:00"}))["id"]
+    async with connect(api_app, "rollback") as s:
+        # Parents first: refused while children exist.
+        assert error(await s.call_tool("delete_event", {"event_id": eid}))["error"] == "event_has_children"
+        assert error(await s.call_tool("delete_speaker", {"speaker_id": spk}))["status"] == 409
+        # Children first (reverse creation order) works.
+        ok(await s.call_tool("delete_session", {"session_id": ses}))
+        ok(await s.call_tool("delete_speaker", {"speaker_id": spk}))
+        ok(await s.call_tool("delete_event", {"event_id": eid}))
+        assert error(await s.call_tool("get_event", {"event_id": eid}))["status"] == 404

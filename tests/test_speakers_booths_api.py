@@ -13,13 +13,17 @@ def test_create_list_delete_speaker(client: TestClient) -> None:
     assert client.get(f"/events/{event['id']}/speakers").json() == []
 
 
-def test_deleting_speaker_unassigns_their_sessions(client: TestClient) -> None:
+def test_speaker_assigned_to_a_session_cannot_be_deleted(client: TestClient) -> None:
+    # RESTRICT, not SET NULL: deleting must not silently unassign someone's session.
     event = make_event(client)
     speaker = make_speaker(client, event["id"])
-    client.post(f"/events/{event['id']}/sessions", json=session_body(speaker_id=speaker["id"]))
-    client.delete(f"/speakers/{speaker['id']}")
-    sessions = client.get(f"/events/{event['id']}/sessions").json()
-    assert sessions[0]["speaker_id"] is None
+    session = client.post(f"/events/{event['id']}/sessions", json=session_body(speaker_id=speaker["id"])).json()
+    r = client.delete(f"/speakers/{speaker['id']}")
+    assert r.status_code == 409 and r.json()["error"] == "speaker_in_use"
+    assert client.get(f"/events/{event['id']}/sessions").json()[0]["speaker_id"] == speaker["id"]
+    # Once the session is gone, the speaker can be deleted.
+    client.delete(f"/sessions/{session['id']}")
+    assert client.delete(f"/speakers/{speaker['id']}").status_code == 204
 
 
 def test_speaker_on_missing_event(client: TestClient) -> None:

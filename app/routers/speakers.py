@@ -1,12 +1,13 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.errors import NotFound
-from app.models import Speaker
+from app.errors import Conflict, NotFound
+from app.models import EventSession, Speaker
 from app.routers.events import get_event_or_404
 from app.schemas import SpeakerCreate, SpeakerRead
 
@@ -36,6 +37,15 @@ def delete_speaker(speaker_id: uuid.UUID, db: Session = Depends(get_db)) -> Resp
     speaker = db.get(Speaker, speaker_id)
     if speaker is None:
         raise NotFound("Speaker", speaker_id)
-    db.delete(speaker)  # sessions.speaker_id is ON DELETE SET NULL
-    db.commit()
+    in_use = db.scalar(select(func.count()).select_from(EventSession)
+                       .where(EventSession.speaker_id == speaker.id)) or 0
+    if in_use:
+        raise Conflict("speaker_in_use",
+                       f"Speaker {speaker.id} is assigned to {in_use} session(s); delete or reassign those first")
+    db.delete(speaker)
+    try:
+        db.commit()
+    except IntegrityError:  # assigned after our count: the FK (RESTRICT) refuses
+        db.rollback()
+        raise Conflict("speaker_in_use", f"Speaker {speaker.id} is assigned to a session")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
