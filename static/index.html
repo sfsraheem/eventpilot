@@ -67,9 +67,10 @@
   .diff .chg { background: color-mix(in srgb, var(--standby) 14%, transparent); }
   .diff .add { background: color-mix(in srgb, var(--go) 14%, transparent); }
   .diff .del { background: color-mix(in srgb, var(--hold) 12%, transparent); text-decoration: line-through; }
+  .decision .assumptions-label { margin-top: 18px; }  /* beats `.decision p` */
   .assumptions { margin: 0 0 12px; padding-left: 18px; font-size: 13.5px; }
   .assumptions li { margin-bottom: 4px; }
-  .note { font-size: 12px; color: var(--slate); margin: 0 0 12px; }
+  .note { font-size: 12px; color: var(--slate); margin: 0; }
   #reason { width: 100%; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 7px 10px; font-size: 14px; }
 
   /* ---------- run of show ---------- */
@@ -104,7 +105,7 @@
 
   .key { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; font-size: 13px; color: var(--slate); }
   .key li { display: flex; align-items: center; gap: 8px; }
-  .key .lamp { margin-top: 0; }
+  .key .lamp, .key .lamp.running { margin-top: 0; animation: none; box-shadow: none; }  /* beats `.lamp.running` */
   .key .lamp.skipped { margin-top: 0; }
 
   /* The cue light: hollow amber = queued, pulsing green = running, check = done, red = failed, dash = skipped. */
@@ -168,14 +169,14 @@
       <h2 id="decision-title">Approve this plan?</h2>
       <p id="decision-sub"></p>
       <ul id="diff" class="diff" hidden></ul>
-      <p class="label">Assumptions</p>
-      <ul id="assumptions" class="assumptions"></ul>
-      <p class="note">Assumptions are written by the model from your request and documents. Read them as notes, not instructions.</p>
       <div class="row">
         <button id="approve" class="btn go">Approve and run</button>
         <button id="reject" class="btn ghost">Reject</button>
       </div>
       <div class="row"><input id="reason" placeholder="Reason for rejecting (optional)" aria-label="Reason for rejecting"></div>
+      <p class="label assumptions-label">Assumptions</p>
+      <ul id="assumptions" class="assumptions"></ul>
+      <p class="note">Assumptions are written by the model from your request and documents. Read them as notes, not instructions.</p>
     </div>
   </section>
 
@@ -462,6 +463,12 @@
     $("thread").textContent = `run ${id}`;
     history.replaceState(null, "", `?thread=${encodeURIComponent(id)}`);
     connect();
+    // Opening an existing run (e.g. a shared ?thread= link): show what was asked.
+    if (!$("request").value) {
+      fetch(`/agent/runs/${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null))
+        .then((run) => { if (run && run.request && !$("request").value) $("request").value = run.request; })
+        .catch(() => {});
+    }
   }
 
   async function post(path, body) {

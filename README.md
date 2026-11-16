@@ -10,6 +10,10 @@ It was built milestone by milestone as a study project for AI engineering: each 
 
 ## Demo
 
+![EventPilot waiting for approval: a 21-step plan built from the sample brief, with its assumptions and the run of show](docs/images/ui.png)
+
+A real run of the request above: one Claude call ($0.05) turned it into a 21-step plan, with every speaker taken from the uploaded brief, and the run waits for approval before writing anything. Each step lights up as it runs.
+
 A live run streamed to the browser (`claude-sonnet-5-5`; the speaker comes from an uploaded brief). Times are seconds since the request:
 
 ```text

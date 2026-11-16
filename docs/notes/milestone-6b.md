@@ -33,5 +33,5 @@
 
 ## Gaps
 
-- **No screenshot or GIF yet:** SPEC §16 asks for one, and it needs a browser on the user's machine (to be added under `docs/images/`).
+- **Screenshot (added after the UI redesign, PR #10):** `docs/images/ui.png` comes from a **real** run of the spec's request, paused for approval and captured with headless Chrome. The run was then rejected; its audit log shows only the retrieval read, so nothing was written. Capturing it also exposed three page issues, fixed in the same PR: the Approve button sat below the fold when there were many assumptions, a reopened run didn't show its request, and the lamps in the key pulsed.
 - **The "3 commands" assume Docker and uv are installed,** and that ports 5433, 8000 and 8100 are free.
