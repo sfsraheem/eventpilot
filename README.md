@@ -38,12 +38,12 @@ When a write fails (here, a room already booked), the agent replans and asks aga
 flowchart LR
     person(["Person"]) --> page["index.html"]
     page <-->|"HTTP + WebSocket"| service["Agent service :8100"]
-    service --> graph["LangGraph agent<br/>retrieve → plan → approve → execute → validate → recover"]
-    graph -->|"plan, replan"| claude[("Claude")]
-    graph -->|"MCP, agent mode<br/>read + write tools"| mcp["MCP server"]
+    service --> agent["LangGraph agent<br/>retrieve → plan → approve → execute → validate → recover"]
+    agent -->|"plan, replan"| claude[("Claude")]
+    agent -->|"MCP, agent mode<br/>read + write tools"| mcp["MCP server"]
     mcp -->|HTTP| api["Event API :8000<br/>all business rules"]
     api --> db[("Postgres + pgvector")]
-    graph -->|"checkpoints, audit log"| db
+    agent -->|"checkpoints, audit log"| db
 ```
 
 The agent touches application data **only through MCP**, and the Event API enforces every business rule, so the agent's job is to plan and recover, never to be trusted. Details, the full graph, a sequence diagram and the safety layers: [`docs/architecture.md`](docs/architecture.md).

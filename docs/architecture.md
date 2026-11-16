@@ -8,17 +8,17 @@ The detailed reasoning for each part is in [`docs/notes/`](notes/) (one file per
 flowchart LR
     person(["Person"]) -->|browser| page["static/index.html"]
     page <-->|"HTTP + WebSocket"| service["Agent service<br/>agent.runner :8100"]
-    cli(["CLI: python -m agent.run"]) --> graph
-    service --> graph["LangGraph agent"]
-    graph -->|"plan, replan"| claude[("Claude Sonnet 5.5")]
-    graph -->|"MCP stdio, agent mode<br/>read + write tools"| mcp["MCP server"]
+    cli(["CLI: python -m agent.run"]) --> agent
+    service --> agent["LangGraph agent"]
+    agent -->|"plan, replan"| claude[("Claude Sonnet 5.5")]
+    agent -->|"MCP stdio, agent mode<br/>read + write tools"| mcp["MCP server"]
     rollback["Rollback<br/>plain code, no LLM"] -->|"MCP stdio, rollback mode<br/>read + delete tools"| mcpr["MCP server"]
     mcp -->|HTTP| api["Event API<br/>FastAPI :8000"]
     mcpr -->|HTTP| api
     api --> db[("Postgres 16 + pgvector")]
     api -->|embeddings| openai[("OpenAI<br/>text-embedding-3-small")]
-    graph -->|"checkpoints, audit log"| db
-    graph -.->|"optional traces"| langsmith[("LangSmith")]
+    agent -->|"checkpoints, audit log"| db
+    agent -.->|"optional traces"| langsmith[("LangSmith")]
 ```
 
 | Component | Code | Job |
