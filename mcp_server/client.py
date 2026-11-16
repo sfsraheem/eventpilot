@@ -34,9 +34,13 @@ class EventApiClient:
     async def _request(self, method: str, path: str, json: dict | None = None) -> Any:
         try:
             r = await self._http.request(method, path, json=json)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            # The request never reached the API: nothing was written. Safe to retry as is.
+            raise EventApiError(503, "api_unreachable", f"Event API unreachable (not sent): {exc!r}")
         except httpx.TransportError as exc:
-            # Connection refused / timeout: transient, so the agent may retry.
-            raise EventApiError(503, "api_unreachable", f"Event API unreachable: {exc!r}")
+            # Sent, but no (complete) response: read timeout, dropped connection... The API
+            # may have committed the write. A retry must check before creating again.
+            raise EventApiError(503, "api_response_lost", f"no response from the Event API (may have been applied): {exc!r}")
         if r.status_code >= 400:
             try:
                 body = r.json()

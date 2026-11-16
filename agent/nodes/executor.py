@@ -11,6 +11,33 @@ from agent.tools import ToolCaller, ToolOutcome
 from observability.run_logger import RunLogger
 
 
+# Errors after which the API may still have committed the write (the request was sent).
+# "api_unreachable" is NOT here: the client only uses it when the request never left.
+MAYBE_WRITTEN_CODES = {"api_response_lost", "http_error"}
+
+
+def may_have_written(previous: dict[str, Any]) -> bool:
+    """Could the step's previous attempt have created something we haven't recorded?
+
+    - "pending": the process died during the call (Milestone 4b crash case).
+    - "error" with a lost response or a 5xx: the call was sent and may have been applied
+      before the error (the "write committed, response lost" case). Retrying blindly
+      would create a duplicate.
+    """
+    if previous["status"] == "pending":
+        return True
+    error = previous.get("result") or {}
+    return previous["status"] == "error" and (
+        error.get("error") in MAYBE_WRITTEN_CODES
+        or (int(error.get("status", 0)) >= 500 and error.get("error") != "api_unreachable"))
+
+
+def _why(previous: dict[str, Any]) -> str:
+    if previous["status"] == "pending":
+        return "process stopped during the call"
+    return f"its response was lost: {(previous.get('result') or {}).get('error')}"
+
+
 def make_executor(call_tool: ToolCaller, logger: RunLogger | None = None):
     """Executor node: runs ONE step (plan[current_step]) and records the raw outcome.
 
@@ -48,7 +75,7 @@ def make_executor(call_tool: ToolCaller, logger: RunLogger | None = None):
             return done(args, await call_tool(step.tool, args))
 
         previous = await asyncio.to_thread(logger.last_action, run_id, step.index)
-        if previous and previous["status"] == "pending":
+        if previous and may_have_written(previous):
             try:
                 existing = await find_existing(step.tool, args, call_tool, since=previous["created_at"])
             except ReconcileError as exc:
@@ -57,11 +84,13 @@ def make_executor(call_tool: ToolCaller, logger: RunLogger | None = None):
                 return done(args, ToolOutcome(ok=False, error={
                     "error": "reconcile_failed", "detail": str(exc), "status": 503}))
             if existing is not None:
+                # The earlier call did succeed: correct its row so the audit log (and rollback) see it.
                 await asyncio.to_thread(logger.complete_action, run_id, previous["seq"], True, existing,
-                                       "reconciled after a crash: the call had succeeded")
+                                       f"reconciled: the call had succeeded ({_why(previous)})")
                 return done(args, ToolOutcome(ok=True, data=existing))
-            await asyncio.to_thread(logger.complete_action, run_id, previous["seq"], False, None,
-                                   "interrupted before completing; nothing was created")
+            if previous["status"] == "pending":
+                await asyncio.to_thread(logger.complete_action, run_id, previous["seq"], False, None,
+                                       "interrupted before completing; nothing was created")
 
         seq = await asyncio.to_thread(logger.begin_action, run_id, step.index, step.tool, args)
         emit({"type": "tool_called", "data": {"step_index": step.index, "tool": step.tool, "args": args,

@@ -29,7 +29,9 @@ from agent.rollback import logged, rollback, rollback_targets
 from agent.tools import load_schema_doc, load_tool_specs, make_tool_caller, mcp_session
 from app.config import get_settings
 from app.db import SessionLocal
+from observability.logging import configure_logging
 from observability.run_logger import RunLogger
+from observability.tracing import configure_langsmith
 
 
 def show_approval_request(payload: dict[str, Any]) -> None:
@@ -157,6 +159,9 @@ def main() -> None:
     group.add_argument("--rollback", metavar="RUN_ID", help="delete what a run created (asks first)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
+    configure_logging()            # eventpilot.* logs (incl. per-node timing) as JSON on stderr
+    if configure_langsmith():
+        print("LangSmith tracing is on (project: eventpilot).")
 
     if args.rollback:
         asyncio.run(run_rollback(args.rollback))

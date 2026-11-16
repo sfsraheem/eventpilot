@@ -193,3 +193,18 @@ async def test_search_documents_tool(api_app: FastAPI) -> None:
     await http.aclose()
     assert len(hits) == 2 and "### Priya Raman" in hits[0]["content"]
     assert bad.isError  # k is limited to 1..20 by the tool schema
+
+
+@pytest.mark.parametrize(("exc", "code"), [
+    (httpx.ConnectError("refused"), "api_unreachable"),          # never sent
+    (httpx.ConnectTimeout("slow connect"), "api_unreachable"),   # never sent
+    (httpx.ReadTimeout("slow response"), "api_response_lost"),   # sent; may have been written
+    (httpx.RemoteProtocolError("server disconnected"), "api_response_lost"),
+])
+async def test_client_tells_not_sent_from_maybe_written(exc: Exception, code: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise exc
+    api = EventApiClient(http=httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://test"))
+    with pytest.raises(EventApiError) as err:
+        await api.create_booth("e1", {"sponsor_name": "A", "tier": "gold", "booth_number": "A1"})
+    assert (err.value.error, err.value.status) == (code, 503)
