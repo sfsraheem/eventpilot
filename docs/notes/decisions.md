@@ -40,3 +40,9 @@ Agreed after the Milestone 3 review. **Approval belongs to a specific plan, not 
 
 - **Rollback preflight.** Before the first delete, fetch the API's `/openapi.json` and check that every needed delete operation exists (`delete` on `/sessions/{session_id}`, `/booths/{booth_id}`, `/speakers/{speaker_id}`, `/events/{event_id}`). If one is missing, stop before deleting anything and name what's missing. Check capabilities, not the version string: `FastAPI(version="0.1.0")` is hard-coded, so two different builds report the same version. That's how the first live rollback hit an older API and got a 405 halfway through.
 - **Idempotency keys on create endpoints.** Use the write-ahead `agent_actions` row id as an `Idempotency-Key`; the API stores key → resource and returns the same resource on a repeat. This makes reconciliation exact instead of a heuristic (natural keys) for events, speakers and sessions.
+
+## Backlog (from the Milestone 5a review)
+
+- **Enumeration requests skip top-k.** Tag chunks with `section_type` at ingest from the heading path (every bio chunk's path contains `## Confirmed speakers`, so a heading rule is enough, no LLM). Answer "all speakers" with a filter that returns every chunk of that type. Top-k is the wrong shape for a set question.
+- **Coverage line at approval:** for example "speakers in plan: 4 · speaker sections in the brief: 5", counted by code (`### ` headings under the speakers heading). It would have caught the plain top-5 run, where the planner claimed the brief had only 2.
+- **Milestone 6 eval metrics:** measure **context recall** (did retrieval surface every gold chunk?) **separately** from extraction quality (given the request, were the right items used?), plus a **false-absence rate** (answers that state a count, or say "only", below the truth). Faithfulness metrics can't catch omissions, because every stated fact is grounded.

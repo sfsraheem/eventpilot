@@ -1,6 +1,8 @@
+import asyncio
 import json
 from typing import Any
 
+from agent.events import emit
 from agent.guardrails import require_approval
 from agent.placeholders import PlaceholderError, resolve_placeholders
 from agent.reconcile import ReconcileError, find_existing
@@ -12,7 +14,9 @@ from observability.run_logger import RunLogger
 def make_executor(call_tool: ToolCaller, logger: RunLogger | None = None):
     """Executor node: runs ONE step (plan[current_step]) and records the raw outcome.
 
-    It doesn't decide success: the validator does. With a logger, every call is
+    It doesn't decide success: the validator does. Database writes for the audit log run
+    in a worker thread (asyncio.to_thread) so they don't block the event loop, which
+    matters now that the agent runs inside a server. With a logger, every call is
     write-ahead logged: a `pending` row is committed before the call and completed after.
     LangGraph re-runs this node after a crash, so a `pending` row left by the previous
     attempt means "the call may have happened": look the object up before calling again.
@@ -40,9 +44,10 @@ def make_executor(call_tool: ToolCaller, logger: RunLogger | None = None):
 
         run_id = state.get("run_id")
         if logger is None or not run_id:
+            emit({"type": "tool_called", "data": {"step_index": step.index, "tool": step.tool, "args": args}})
             return done(args, await call_tool(step.tool, args))
 
-        previous = logger.last_action(run_id, step.index)
+        previous = await asyncio.to_thread(logger.last_action, run_id, step.index)
         if previous and previous["status"] == "pending":
             try:
                 existing = await find_existing(step.tool, args, call_tool, since=previous["created_at"])
@@ -52,15 +57,17 @@ def make_executor(call_tool: ToolCaller, logger: RunLogger | None = None):
                 return done(args, ToolOutcome(ok=False, error={
                     "error": "reconcile_failed", "detail": str(exc), "status": 503}))
             if existing is not None:
-                logger.complete_action(run_id, previous["seq"], True, existing,
+                await asyncio.to_thread(logger.complete_action, run_id, previous["seq"], True, existing,
                                        "reconciled after a crash: the call had succeeded")
                 return done(args, ToolOutcome(ok=True, data=existing))
-            logger.complete_action(run_id, previous["seq"], False, None,
+            await asyncio.to_thread(logger.complete_action, run_id, previous["seq"], False, None,
                                    "interrupted before completing; nothing was created")
 
-        seq = logger.begin_action(run_id, step.index, step.tool, args)
+        seq = await asyncio.to_thread(logger.begin_action, run_id, step.index, step.tool, args)
+        emit({"type": "tool_called", "data": {"step_index": step.index, "tool": step.tool, "args": args,
+                                              "attempt": step.attempts}})
         outcome = await call_tool(step.tool, args)
-        logger.complete_action(run_id, seq, outcome.ok, outcome.data if outcome.ok else outcome.error,
+        await asyncio.to_thread(logger.complete_action, run_id, seq, outcome.ok, outcome.data if outcome.ok else outcome.error,
                                None if outcome.ok else json.dumps(outcome.error))
         return done(args, outcome)
 
