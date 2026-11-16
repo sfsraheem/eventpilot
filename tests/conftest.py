@@ -90,3 +90,11 @@ def session_body(**overrides) -> dict:
         "ends_at": "2027-03-10T11:00:00",
         "room": "Room A",
     } | overrides
+
+
+@pytest.fixture()
+def session_factory(engine) -> Iterator[sessionmaker]:
+    """Sessions on the test DB for code that writes directly (e.g. RunLogger)."""
+    yield sessionmaker(bind=engine, expire_on_commit=False)
+    with engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE {TABLES} CASCADE"))

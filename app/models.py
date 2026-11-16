@@ -10,6 +10,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -113,6 +114,15 @@ class Document(Base):
 
 class Chunk(Base):
     __tablename__ = "chunks"
+    __table_args__ = (
+        # Approximate nearest-neighbour index for cosine search (created in migration 0001).
+        Index(
+            "ix_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     document_id: Mapped[uuid.UUID] = mapped_column(
@@ -148,12 +158,17 @@ class AgentRun(Base):
 
 
 class AgentAction(Base):
+    """Audit log: one row per tool call. Rollback (Milestone 4) replays it in reverse `seq`."""
+
     __tablename__ = "agent_actions"
+    __table_args__ = (UniqueConstraint("run_id", "seq", name="uq_agent_action_seq_per_run"),)
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    # Monotonic per run. step_index is not enough: retries/replans reuse step indexes.
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
     step_index: Mapped[int] = mapped_column(Integer, nullable=False)
     tool_name: Mapped[str] = mapped_column(String(100), nullable=False)
     args_json: Mapped[dict | None] = mapped_column(JsonType)
@@ -162,4 +177,7 @@ class AgentAction(Base):
         Enum("ok", "error", "skipped", name="action_status"), nullable=False
     )
     error_message: Mapped[str | None] = mapped_column(Text)
+    # What a successful create made, e.g. ("session", <uuid>). Null for reads and failures.
+    target_type: Mapped[str | None] = mapped_column(String(30))
+    target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[datetime] = _now()
