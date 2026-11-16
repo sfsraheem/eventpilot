@@ -9,6 +9,7 @@ from collections.abc import Iterator
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -33,7 +34,8 @@ def engine():
 
 
 @pytest.fixture()
-def client(engine) -> Iterator[TestClient]:
+def api_app(engine) -> Iterator[FastAPI]:
+    """The Event API wired to the test DB. Tables are emptied after each test."""
     TestSession = sessionmaker(bind=engine, expire_on_commit=False)
 
     def _get_test_db() -> Iterator[Session]:
@@ -44,11 +46,21 @@ def client(engine) -> Iterator[TestClient]:
             db.close()
 
     app.dependency_overrides[get_db] = _get_test_db
-    with TestClient(app) as c:
-        yield c
+    yield app
     app.dependency_overrides.clear()
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {TABLES} CASCADE"))
+
+
+@pytest.fixture()
+def client(api_app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(api_app) as c:
+        yield c
+
+
+@pytest.fixture()
+def anyio_backend() -> str:
+    return "asyncio"
 
 
 # ---------- small factories ----------
