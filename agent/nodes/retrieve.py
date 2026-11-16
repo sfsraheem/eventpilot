@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 from agent.state import AgentState
@@ -21,7 +22,7 @@ def make_retrieve(call_tool: ToolCaller, logger: RunLogger | None = None, k: int
         args = {"query": state["request"], "k": k, "expand_budget_tokens": expand_budget_tokens}
         outcome = await call_tool("search_documents", args)
         if logger is not None and state.get("run_id"):
-            logger.log_action(state["run_id"], RETRIEVE_STEP_INDEX, "search_documents", args, outcome.ok,
+            await asyncio.to_thread(logger.log_action, state["run_id"], RETRIEVE_STEP_INDEX, "search_documents", args, outcome.ok,
                               outcome.data if outcome.ok else outcome.error)
         if not outcome.ok:
             return {"context": [], "retrieval_error": f"{(outcome.error or {}).get('error', 'error')}"}

@@ -24,6 +24,7 @@ dependencies = [
     "sqlalchemy==2.1.8",
     "tiktoken==0.14.0",
     "uvicorn==0.54.0",
+    "websockets==17.4",
 ]
 
 [dependency-groups]

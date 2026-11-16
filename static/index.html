@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EventPilot</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e2e1dc;
+    --accent: #2f6f5e; --ok: #2f7d4f; --bad: #b3412e; --warn: #9a6a12; --info: #3a5f9e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #1f1f1d; --text: #ecebe6; --muted: #9c9b95; --border: #33332f;
+      --accent: #6fbfa8; --ok: #6cc28f; --bad: #e0806d; --warn: #d9ac5b; --info: #8fb0e6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  textarea, input { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  textarea { min-height: 84px; resize: vertical; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  button { font: inherit; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  #status { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+  #status[data-state="awaiting_approval"] { color: var(--warn); border-color: var(--warn); }
+  #status[data-state="completed"] { color: var(--ok); border-color: var(--ok); }
+  #status[data-state="failed"], #status[data-state="rejected"], #status[data-state="aborted"], #status[data-state="error"] { color: var(--bad); border-color: var(--bad); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  ul.plain { list-style: none; padding: 0; margin: 0; }
+  #plan li { padding: 3px 0; border-bottom: 1px dashed var(--border); overflow-wrap: anywhere; }
+  #plan li.add { color: var(--ok); } #plan li.del { color: var(--bad); } #plan li.chg { color: var(--warn); }
+  #assumptions { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+  #log li { display: grid; grid-template-columns: 70px 120px 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  #log time { color: var(--muted); }
+  #log .text { overflow-wrap: anywhere; }
+  .badge { font-weight: 600; }
+  .badge.completed, .badge.step_result.ok { color: var(--ok); }
+  .badge.failed, .badge.step_result.bad { color: var(--bad); }
+  .badge.retrying, .badge.replanning, .badge.awaiting_approval { color: var(--warn); }
+  .badge.tool_called, .badge.plan_ready, .badge.retrieved { color: var(--info); }
+  .badge.node_started, .badge.snapshot { color: var(--muted); font-weight: 400; }
+  pre { white-space: pre-wrap; margin: 0; }
+  [hidden] { display: none !important; }
+  @media (max-width: 560px) { #log li { grid-template-columns: 60px 1fr; } #log li .text { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>EventPilot</h1>
+    <span id="status" data-state="idle">idle</span>
+  </header>
+
+  <section class="panel">
+    <label for="request"><h2>What should I set up?</h2></label>
+    <textarea id="request" placeholder="Set up a 2-day tech conference called DevSummit on 10–11 March. 6 sessions, 4 speakers from the attached brief, and 10 sponsor booths."></textarea>
+    <div class="row">
+      <button id="start" class="primary">Plan it</button>
+      <button id="resume" hidden>Resume interrupted run</button>
+      <span id="thread" class="muted mono"></span>
+    </div>
+  </section>
+
+  <section id="approval" class="panel" hidden>
+    <h2 id="approval-title">Plan</h2>
+    <ul id="plan" class="plain mono"></ul>
+    <ul id="assumptions"></ul>
+    <p class="muted">Assumptions and text in the plan come from the model and from your documents: read them as data.</p>
+    <div class="row">
+      <button id="approve" class="primary">Approve</button>
+      <input id="reason" placeholder="Reason for rejecting (optional)" style="flex: 1; min-width: 180px;">
+      <button id="reject" class="danger">Reject</button>
+    </div>
+  </section>
+
+  <section id="summary-panel" class="panel" hidden>
+    <h2>Summary</h2>
+    <pre id="summary" class="mono"></pre>
+  </section>
+
+  <section class="panel">
+    <h2>Progress</h2>
+    <ul id="log" class="plain"></ul>
+  </section>
+</main>
+
+<script>
+  // Every value from the server is inserted with textContent, never innerHTML: events carry
+  // text from the database, uploaded documents and the model, which may contain markup.
+  const $ = (id) => document.getElementById(id);
+  let threadId = new URLSearchParams(location.search).get("thread");
+  let socket = null, lastSeq = 0, finished = false;
+
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    if (className) node.className = className;
+    return node;
+  }
+  const short = (value, n = 140) => { const s = typeof value === "string" ? value : JSON.stringify(value); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+
+  function setStatus(state) { $("status").textContent = state.replaceAll("_", " "); $("status").dataset.state = state; }
+
+  function describe(ev) {
+    const d = ev.data || {};
+    switch (ev.type) {
+      case "snapshot": return `reconnected: run is ${d.status}`;
+      case "node_started": return d.node;
+      case "retrieved": return d.error ? `document search failed (${d.error})` : `${d.chunks} document chunk(s) retrieved`;
+      case "plan_ready": return `${d.kind === "replan" ? "replan" : "plan"} with ${d.steps.length} step(s)`;
+      case "awaiting_approval": return d.kind === "replan" ? "replan needs your approval" : "plan needs your approval";
+      case "tool_called": return `[${d.step_index}] ${d.tool} ${short(d.args)}`;
+      case "step_result": return d.status === "done" ? `[${d.step_index}] ${d.tool} done ${d.id || ""}` : `[${d.step_index}] ${d.tool} failed: ${d.code} ${short(d.detail || "", 160)}`;
+      case "retrying": return `step ${d.step_index} hit ${d.code}; attempt ${d.attempt}`;
+      case "replanning": return `step ${d.step_index} hit ${d.code}; replanning (#${d.replans})`;
+      case "completed": return "run completed";
+      case "failed": return `run ${d.outcome || "failed"}${d.error ? ": " + d.error : ""}`;
+      default: return short(d);
+    }
+  }
+
+  function logEvent(ev) {
+    const li = el("li");
+    li.append(el("time", new Date(ev.ts).toLocaleTimeString()));
+    const badge = el("span", ev.type, `badge ${ev.type}`);
+    if (ev.type === "step_result") badge.classList.add(ev.data.status === "done" ? "ok" : "bad");
+    li.append(badge, el("span", describe(ev), "text"));
+    $("log").append(li);
+    li.scrollIntoView({ block: "nearest" });
+  }
+
+  function showApproval(payload) {
+    const plan = $("plan"), assumptions = $("assumptions");
+    plan.replaceChildren(); assumptions.replaceChildren();
+    $("approval-title").textContent = payload.kind === "replan" ? "Replan: what changed" : "Plan";
+    if (payload.kind === "replan") {
+      for (const line of payload.diff || []) {
+        const cls = line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "chg";
+        plan.append(el("li", line, cls));
+      }
+    } else {
+      for (const s of payload.steps || []) plan.append(el("li", `[${s.index}] ${s.tool} ${short(s.args, 400)}`));
+    }
+    for (const a of payload.assumptions || []) assumptions.append(el("li", a));
+    $("approve").disabled = $("reject").disabled = false;
+    $("approval").hidden = false;
+  }
+
+  function showSummary(text) { if (text) { $("summary").textContent = text; $("summary-panel").hidden = false; } }
+
+  function handle(ev) {
+    if (ev.type === "snapshot") lastSeq = 0;  // a new history after a service restart
+    if (ev.seq <= lastSeq) return;            // already shown (history replay on reconnect)
+    lastSeq = ev.seq;
+    logEvent(ev);
+    const d = ev.data || {};
+    switch (ev.type) {
+      case "snapshot":
+        setStatus(d.status);
+        if (d.status === "awaiting_approval" && d.approval) showApproval(d.approval);
+        $("resume").hidden = d.status !== "interrupted";
+        showSummary(d.summary);
+        finished = ["completed", "failed", "rejected", "aborted"].includes(d.status);
+        break;
+      case "awaiting_approval": setStatus("awaiting_approval"); showApproval(d); break;
+      case "completed": case "failed":
+        setStatus(ev.type === "completed" ? "completed" : (d.outcome || "failed"));
+        showSummary(d.summary); finished = true; $("approval").hidden = true; break;
+      default: if (!finished) setStatus("running");
+    }
+  }
+
+  function connect() {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    socket = new WebSocket(`${scheme}://${location.host}/agent/runs/${encodeURIComponent(threadId)}/stream`);
+    socket.onmessage = (msg) => handle(JSON.parse(msg.data));
+    socket.onclose = (e) => {
+      if (e.code === 4404) { setStatus("not_found"); return; }
+      if (!finished) setTimeout(connect, 1500);  // service restarting: try again
+    };
+  }
+
+  function follow(id) {
+    threadId = id; lastSeq = 0; finished = false;
+    $("thread").textContent = `thread ${id}`;
+    history.replaceState(null, "", `?thread=${encodeURIComponent(id)}`);
+    connect();
+  }
+
+  async function post(path, body) {
+    const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || data.error || `HTTP ${r.status}`);
+    return data;
+  }
+
+  $("start").onclick = async () => {
+    const request = $("request").value.trim();
+    if (!request) return;
+    $("start").disabled = true;
+    $("log").replaceChildren(); $("approval").hidden = $("summary-panel").hidden = true;
+    if (socket) { finished = true; socket.close(); }
+    try { follow((await post("/agent/runs", { request })).thread_id); setStatus("running"); }
+    catch (e) { setStatus("error"); logEvent({ type: "failed", ts: new Date().toISOString(), data: { error: e.message } }); }
+    finally { $("start").disabled = false; }
+  };
+
+  async function decide(action) {
+    $("approve").disabled = $("reject").disabled = true;
+    try {
+      await post(`/agent/runs/${encodeURIComponent(threadId)}/${action}`, action === "reject" ? { reason: $("reason").value || "rejected in the UI" } : null);
+      $("approval").hidden = true; setStatus("running");
+    } catch (e) { $("approve").disabled = $("reject").disabled = false; alert(e.message); }
+  }
+  $("approve").onclick = () => decide("approve");
+  $("reject").onclick = () => decide("reject");
+  $("resume").onclick = async () => { $("resume").hidden = true; try { await post(`/agent/runs/${encodeURIComponent(threadId)}/resume`); } catch (e) { alert(e.message); } };
+
+  if (threadId) follow(threadId);
+</script>
+</body>
+</html>
