@@ -84,7 +84,8 @@ Outcome = Literal["completed", "failed", "rejected", "aborted"]
 class AgentState(TypedDict, total=False):
     request: str
     run_id: str                 # agent_runs.id for this run (audit log)
-    context: list[str]          # retrieved chunks (Milestone 5)
+    context: list[str]          # retrieved chunks, as "[file #i] text" (untrusted content)
+    retrieval_error: str | None  # why retrieval returned nothing, if it failed
     plan: list[Step]
     assumptions: list[str]
     current_step: int

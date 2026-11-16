@@ -20,7 +20,7 @@ from mcp_server.server import Mode, build_server
 
 pytestmark = pytest.mark.anyio
 
-READ = {"get_event", "list_events", "list_sessions", "list_speakers", "list_booths"}
+READ = {"get_event", "list_events", "list_sessions", "list_speakers", "list_booths", "search_documents"}
 WRITE = {"create_event", "add_speaker", "add_session", "create_booth"}
 DELETE = {"delete_session", "delete_booth", "delete_speaker", "delete_event"}
 
@@ -182,3 +182,14 @@ async def test_rollback_mode_delete_order_and_409(api_app: FastAPI) -> None:
         ok(await s.call_tool("delete_speaker", {"speaker_id": spk}))
         ok(await s.call_tool("delete_event", {"event_id": eid}))
         assert error(await s.call_tool("get_event", {"event_id": eid}))["status"] == 404
+
+
+async def test_search_documents_tool(api_app: FastAPI) -> None:
+    http = httpx.AsyncClient(transport=httpx.ASGITransport(app=api_app), base_url="http://test")
+    await http.post("/documents", files={"file": ("brief.md", open("samples/devsummit_brief.md", "rb").read())})
+    async with create_connected_server_and_client_session(build_server("readonly", api=EventApiClient(http=http))) as s:
+        hits = ok(await s.call_tool("search_documents", {"query": "LLM evaluation regression testing", "k": 2}))["items"]
+        bad = await s.call_tool("search_documents", {"query": "x", "k": 99})
+    await http.aclose()
+    assert len(hits) == 2 and "### Priya Raman" in hits[0]["content"]
+    assert bad.isError  # k is limited to 1..20 by the tool schema

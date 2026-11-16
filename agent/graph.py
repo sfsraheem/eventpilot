@@ -1,6 +1,6 @@
-"""The agent graph (SPEC §7, without `retrieve`, which arrives in Milestone 5):
+"""The agent graph (SPEC §7):
 
-    START → planner → approval ──(rejected)──→ summarizer → END
+    START → retrieve → planner → approval ──(rejected)──→ summarizer → END
                  ↑        │
                  │    (approved)
                  │        ↓
@@ -27,6 +27,7 @@ from agent.nodes.approval import approval
 from agent.nodes.executor import make_executor
 from agent.nodes.planner import make_planner
 from agent.nodes.recovery import make_recovery
+from agent.nodes.retrieve import make_retrieve
 from agent.nodes.summarizer import summarizer
 from agent.nodes.validator import validator
 from agent.state import AgentState, Step
@@ -64,6 +65,7 @@ def build_graph(
     logger: RunLogger | None = None,
 ):
     g = StateGraph(AgentState)
+    g.add_node("retrieve", make_retrieve(call_tool, logger))
     g.add_node("planner", make_planner(llm, tools, schema_doc, limits, model))
     g.add_node("approval", approval)
     g.add_node("executor", make_executor(call_tool, logger))
@@ -71,7 +73,8 @@ def build_graph(
     g.add_node("recovery", make_recovery(limits))
     g.add_node("summarizer", summarizer)
 
-    g.add_edge(START, "planner")
+    g.add_edge(START, "retrieve")
+    g.add_edge("retrieve", "planner")
     g.add_conditional_edges("planner", after_planner, ["approval", "summarizer"])
     g.add_conditional_edges("approval", after_approval, ["executor", "summarizer"])
     g.add_edge("executor", "validator")

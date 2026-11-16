@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
+from app.routers.documents import get_embedder
+from rag.embeddings import EMBEDDING_DIMS
 
 TEST_URL = get_settings().test_database_url
 TABLES = "agent_actions, agent_runs, chunks, documents, sessions, booths, speakers, events"
@@ -46,6 +48,7 @@ def api_app(engine) -> Iterator[FastAPI]:
             db.close()
 
     app.dependency_overrides[get_db] = _get_test_db
+    app.dependency_overrides[get_embedder] = HashEmbedder  # never call OpenAI in tests
     yield app
     app.dependency_overrides.clear()
     with engine.begin() as conn:
@@ -98,3 +101,23 @@ def session_factory(engine) -> Iterator[sessionmaker]:
     yield sessionmaker(bind=engine, expire_on_commit=False)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {TABLES} CASCADE"))
+
+
+
+class HashEmbedder:
+    """Deterministic fake embedder: hashed bag of words, L2-normalised. Texts that share
+    words get a high cosine similarity, which is enough to test retrieval ranking."""
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        import math
+        import re
+        import zlib
+
+        vectors = []
+        for text in texts:
+            v = [0.0] * EMBEDDING_DIMS
+            for word in re.findall(r"[a-z0-9]+", text.lower()):
+                v[zlib.crc32(word.encode()) % EMBEDDING_DIMS] += 1.0
+            norm = math.sqrt(sum(x * x for x in v)) or 1.0
+            vectors.append([x / norm for x in v])
+        return vectors
