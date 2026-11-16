@@ -52,7 +52,40 @@ def test_empty_plan() -> None:
 
 def test_missing_required_args() -> None:
     check = validate_plan([step(0, "create_event", name="X")], STRICT, 10)
-    assert "missing required args ['start_date']" in check.problems[0]
+    assert "'start_date' is a required property" in check.problems[0]
+
+
+def test_wrong_type_is_caught() -> None:
+    schema = {"create_booth": {"type": "object", "properties": {"booth_number": {"type": "string"}},
+                               "required": ["booth_number"]}}
+    check = validate_plan([step(0, "create_booth", booth_number=7)], schema, 10)
+    assert "booth_number: 7 is not of type 'string'" in check.problems[0]
+
+
+def test_placeholders_pass_uuid_fields() -> None:
+    schema = {"add_session": {"type": "object", "properties": {"event_id": {"type": "string", "format": "uuid"}}}}
+    plan = [step(0, "add_session"), step(1, "add_session", event_id="$step0.id")]
+    assert validate_plan(plan, schema, 10).ok
+
+
+def test_frozen_steps_cannot_change() -> None:
+    frozen = [step(0, "create_event", name="X")]
+    changed = [step(0, "create_event", name="Y"), step(1, "add_session")]
+    assert "already succeeded and cannot be changed" in validate_plan(changed, TOOLS, 10, frozen=frozen).problems[0]
+
+
+def test_plan_diff() -> None:
+    from agent.guardrails import plan_diff
+
+    old = [{"index": 2, "tool": "add_session", "args": {"room": "A", "title": "T"}},
+           {"index": 3, "tool": "create_booth", "args": {"booth_number": "1"}}]
+    new = [step(2, room="B", title="T"), step(3, "add_speaker", full_name="Z"), step(4, "create_booth", booth_number="2")]
+    assert plan_diff(old, new) == [
+        '~ [2] add_session: room: "A" -> "B"',
+        '- [3] create_booth {"booth_number": "1"}',
+        '+ [3] add_speaker {"full_name": "Z"}',
+        '+ [4] create_booth {"booth_number": "2"}',
+    ]
 
 
 def test_unknown_args() -> None:

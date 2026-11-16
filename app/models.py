@@ -140,6 +140,10 @@ class AgentRun(Base):
     thread_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     request_text: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="running")
+    # "human" (default) or "auto" (eval runner only). Recorded so auto-approved runs are visible.
+    approval_policy: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="human", server_default="human"
+    )
     plan_json: Mapped[dict | list | None] = mapped_column(JsonType)
     final_summary: Mapped[str | None] = mapped_column(Text)
     success: Mapped[bool | None] = mapped_column(Boolean)

@@ -2,16 +2,26 @@ import json
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from agent.guardrails import validate_plan
-from agent.prompts import planner_system_prompt
+from agent.config import Limits
+from agent.guardrails import budget_exceeded, validate_plan
+from agent.pricing import cost_usd
+from agent.prompts import planner_system_prompt, replan_message
 from agent.state import AgentState, Plan, PlannedStep, PlanOutput, Step
 from agent.tools import ToolSpec
 
 
-def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, max_steps: int):
-    """Planner node: one structured-output LLM call -> validated list[Step]."""
+def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, limits: Limits, model: str):
+    """Planner node. Two modes:
+
+    - first plan: `replan_from` is None -> plan the whole request.
+    - replan: `replan_from` = index of the failed step -> keep steps before it (frozen),
+      plan new steps from that index on.
+
+    An invalid plan is sent back to the model with the problems listed. Each extra
+    attempt counts as a replan. Budgets are checked before every LLM call.
+    """
     # Native structured outputs (JSON schema). Forced tool calling, LangChain's default,
     # returns a 400 on Claude Sonnet 5.5.
     structured = llm.with_structured_output(PlanOutput, method="json_schema", include_raw=True)
@@ -19,33 +29,73 @@ def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, max
     system = planner_system_prompt(tools, schema_doc)
 
     async def planner(state: AgentState) -> dict[str, Any]:
-        out = await structured.ainvoke([SystemMessage(system), HumanMessage(state["request"])])
-        usage = getattr(out["raw"], "usage_metadata", None) or {}
-        updates: dict[str, Any] = {
-            "input_tokens": state.get("input_tokens", 0) + usage.get("input_tokens", 0),
-            "output_tokens": state.get("output_tokens", 0) + usage.get("output_tokens", 0),
-            "current_step": 0,
-            "created_ids": {},
-        }
+        plan_before: list[Step] = state.get("plan") or []
+        start = state.get("replan_from")
+        frozen = plan_before[:start] if start is not None else []
+        old_tail = plan_before[start:] if start is not None else []
 
-        output: PlanOutput | None = out["parsed"]
-        if output is None:
-            return updates | {"plan": [], "error": f"planner output did not match the schema: {out['parsing_error']}"}
-        plan, decode_problems = decode_plan(output)
+        if start is None:
+            messages: list[BaseMessage] = [SystemMessage(system), HumanMessage(state["request"])]
+        else:
+            messages = [SystemMessage(system), HumanMessage(
+                replan_message(state["request"], frozen, state["failure"], old_tail))]
 
-        check = validate_plan(plan.steps, tool_schemas, max_steps)
-        check.problems[:0] = decode_problems
-        updates |= {
-            "plan": [Step(**s.model_dump()) for s in plan.steps],
-            "assumptions": plan.assumptions,
-            "hallucinated_tools": state.get("hallucinated_tools", 0) + len(check.hallucinated_tools),
+        u: dict[str, Any] = {k: state.get(k, 0) for k in
+                             ("llm_calls", "input_tokens", "output_tokens", "replans", "hallucinated_tools")}
+        u["cost_usd"] = state.get("cost_usd", 0.0)
+
+        while True:
+            if reason := budget_exceeded(u, limits):  # type: ignore[arg-type]
+                return u | {"outcome": "aborted", "error": reason}
+
+            out = await structured.ainvoke(messages)
+            usage = getattr(out["raw"], "usage_metadata", None) or {}
+            tokens_in, tokens_out = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
+            u["llm_calls"] += 1
+            u["input_tokens"] += tokens_in
+            u["output_tokens"] += tokens_out
+            u["cost_usd"] += cost_usd(model, tokens_in, tokens_out)
+
+            output: PlanOutput | None = out["parsed"]
+            if output is None:
+                problems = [f"output did not match the schema: {out['parsing_error']}"]
+                new_steps, assumptions = [], []
+            else:
+                plan, problems = decode_plan(output)
+                new_steps, assumptions = plan.steps, plan.assumptions
+                check = validate_plan([*frozen, *new_steps], tool_schemas, limits.max_steps, frozen=frozen)
+                problems += check.problems
+                u["hallucinated_tools"] += len(check.hallucinated_tools)
+
+            if not problems:
+                break
+            # Reject and ask again with the problems listed (counts as a replan).
+            if u["replans"] >= limits.max_replans:
+                return u | {"outcome": "failed", "error": "no valid plan: " + "; ".join(problems)}
+            u["replans"] += 1
+            messages = [*messages, HumanMessage(
+                "Your plan was rejected by validation. Problems:\n- " + "\n- ".join(problems)
+                + "\nReturn a corrected plan (same rules, same starting index).")]
+
+        if start is not None and _calls(new_steps) == _calls(old_tail):
+            # Replans follow deterministic 422s: the same steps would fail the same way.
+            return u | {"outcome": "failed", "error": "replan made no progress (same steps as before)"}
+
+        return u | {
+            "plan": [*frozen, *[Step(**s.model_dump()) for s in new_steps]],
+            "assumptions": [*state.get("assumptions", []), *assumptions],
+            "current_step": start or 0,
+            "created_ids": state.get("created_ids", {}),
+            "approved": False,  # a new plan always needs its own approval
+            "replan_from": None,
+            "failure": None,
         }
-        if not check.ok:
-            # Milestone 4 turns this into a replan; for now the run stops before any write.
-            updates["error"] = "plan rejected: " + "; ".join(check.problems)
-        return updates
 
     return planner
+
+
+def _calls(steps: list) -> list[tuple[str, str]]:
+    return [(s.tool, json.dumps(s.args, sort_keys=True)) for s in steps]
 
 
 def decode_plan(output: PlanOutput) -> tuple[Plan, list[str]]:
