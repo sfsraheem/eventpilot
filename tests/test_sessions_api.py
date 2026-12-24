@@ -103,6 +103,28 @@ def test_session_with_valid_speaker(client: TestClient) -> None:
     assert r.json()["speaker_id"] == speaker["id"]
 
 
+def test_speaker_cannot_be_in_two_sessions_at_once(client: TestClient) -> None:
+    event = make_event(client)
+    speaker = make_speaker(client, event["id"])
+    assert _post(client, event["id"], speaker_id=speaker["id"]).status_code == 201  # 10:00-11:00, Room A
+    # A different room, so only the speaker clashes.
+    r = _post(client, event["id"], title="Panel", room="Room B", speaker_id=speaker["id"],
+              starts_at="2027-03-10T10:30:00", ends_at="2027-03-10T11:30:00")
+    assert r.status_code == 422
+    assert r.json()["error"] == "speaker_double_booked"
+    assert "Ali Khan" in r.json()["detail"] and "10:00–11:00" in r.json()["detail"]
+    assert len(client.get(f"/events/{event['id']}/sessions").json()) == 1  # nothing was saved
+
+
+def test_speaker_can_do_back_to_back_sessions(client: TestClient) -> None:
+    event = make_event(client)
+    speaker = make_speaker(client, event["id"])
+    assert _post(client, event["id"], speaker_id=speaker["id"]).status_code == 201  # ends 11:00
+    r = _post(client, event["id"], title="Panel", room="Room B", speaker_id=speaker["id"],
+              starts_at="2027-03-10T11:00:00", ends_at="2027-03-10T12:00:00")
+    assert r.status_code == 201
+
+
 def test_delete_session_frees_the_room(client: TestClient) -> None:
     event = make_event(client)
     session_id = _post(client, event["id"]).json()["id"]
