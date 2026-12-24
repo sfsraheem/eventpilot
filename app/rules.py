@@ -99,6 +99,39 @@ def check_speaker_in_event(db: Session, event_id: uuid.UUID, speaker_id: uuid.UU
         )
 
 
+def check_speaker_free(
+    db: Session,
+    event: Event,
+    speaker_id: uuid.UUID,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> None:
+    """A speaker can't be in two sessions at once, whatever the rooms.
+
+    Same half-open [start, end) intervals as check_room_free, so back-to-back is fine.
+    Speakers belong to one event, so matching on speaker_id is enough.
+    """
+    clash = db.scalars(
+        select(EventSession)
+        .where(
+            EventSession.speaker_id == speaker_id,
+            EventSession.starts_at < ends_at,
+            EventSession.ends_at > starts_at,
+        )
+        .order_by(EventSession.starts_at)
+        .limit(1)
+    ).first()
+    if clash is not None:
+        speaker = db.get_one(Speaker, speaker_id)
+        s = to_event_tz(clash.starts_at, event.timezone)
+        e = to_event_tz(clash.ends_at, event.timezone)
+        raise RuleViolation(
+            "speaker_double_booked",
+            f"Speaker '{speaker.full_name}' is already booked {s:%Y-%m-%d %H:%M}–{e:%H:%M} "
+            f"({event.timezone}) in session '{clash.title}' (id {clash.id})",
+        )
+
+
 def check_booth_number_free(db: Session, event_id: uuid.UUID, booth_number: str) -> None:
     existing = db.scalars(
         select(Booth).where(Booth.event_id == event_id, Booth.booth_number == booth_number)

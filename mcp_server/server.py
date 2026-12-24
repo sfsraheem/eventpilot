@@ -75,6 +75,8 @@ time in the event's timezone. Prefer sending them that way.
   Intervals are [start, end): a session ending 11:00 and one starting 11:00 do not clash.
 - invalid_time_range: ends_at must be after starts_at.
 - speaker_not_in_event / speaker_not_found: a session's speaker must belong to the same event.
+- speaker_double_booked: a speaker may not be in two sessions that overlap in time, even in
+  different rooms. Back-to-back is fine.
 - duplicate_booth_number: booth numbers are unique within an event.
 - invalid_date_range: event end_date must not be before start_date.
 

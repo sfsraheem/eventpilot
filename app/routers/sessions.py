@@ -32,6 +32,7 @@ def add_session(
     rules.check_room_free(db, event, body.room, starts_at, ends_at)
     if body.speaker_id is not None:
         rules.check_speaker_in_event(db, event.id, body.speaker_id)
+        rules.check_speaker_free(db, event, body.speaker_id, starts_at, ends_at)
 
     session = EventSession(
         event_id=event.id,
