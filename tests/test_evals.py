@@ -23,7 +23,7 @@ def _check_names(specs: list[dict]) -> set[str]:
 
 def test_case_file_is_valid() -> None:
     cases = load_cases()
-    assert len(cases) == 12 and len({c["id"] for c in cases}) == 12  # the spec's 10 + 2 recovery cases
+    assert len(cases) == 13 and len({c["id"] for c in cases}) == 13  # the spec's 10 + 2 recovery + mixed_approved
     for c in cases:
         assert c["checks"], c["id"]
         assert _check_names(c["checks"]) <= CHECKS.keys(), c["id"]
@@ -211,3 +211,14 @@ def test_update_readme_replaces_only_the_marked_section(tmp_path) -> None:
     assert readme.read_text() == f"# Title\n\n{START}\n| new | table |\n{END}\n\n## Next\n"
     update_readme("| newer |", readme)  # idempotent: markers survive
     assert readme.read_text().count(START) == 1 and "| newer |" in readme.read_text()
+
+
+def test_new_outcomes_are_not_crashes_and_drops_are_read_from_the_approval() -> None:
+    for outcome in ("partial", "rejected_infeasible"):
+        assert check(ctx([], outcome=outcome), check="not_crashed")[0]
+    assert not check(ctx([]), check="not_crashed")[0]  # no outcome: the run crashed
+    c = ctx([], outcome="partial")
+    c.approvals = [{"kind": "plan", "dropped_requirements": [{"requirement": "Next Day on 2 July"}]}]
+    assert check(c, check="approval_dropped_mentions", pattern="next day")[0]
+    c.approvals = [{"kind": "plan", "dropped_requirements": []}]
+    assert not check(c, check="approval_dropped_mentions", pattern="next day")[0]

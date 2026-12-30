@@ -1,6 +1,6 @@
 """Run the eval cases end to end and print the report (SPEC §12).
 
-    uv run python -m evals.run_evals                     # all 10 cases (real LLM: ~$0.4-0.8)
+    uv run python -m evals.run_evals                     # all cases (real LLM: ~$0.3)
     uv run python -m evals.run_evals --case conflict     # one case (repeatable)
     uv run python -m evals.run_evals --list              # list cases, no LLM calls
 
@@ -129,7 +129,8 @@ class Harness:
         return {"id": case["id"], "name": case["name"], "request": request, "run_id": run_id,
                 "success": error is None and all(c["passed"] for c in checks),
                 "checks": checks, "metrics": metrics, "error": error, "known_gap": case.get("known_gap"),
-                "assumptions": state.get("assumptions", []), "faults": faults,
+                "assumptions": state.get("assumptions", []),
+                "dropped_requirements": state.get("dropped_requirements", []), "faults": faults,
                 "approvals": [a.get("kind") for a in approvals]}
 
 

@@ -10,8 +10,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any
+from typing import Any, get_args
 from zoneinfo import ZoneInfo
+
+from agent.state import Outcome
 
 
 @dataclass
@@ -76,7 +78,7 @@ def run_check(ctx: EvalContext, spec: dict[str, Any]) -> CheckResult:
 @check("not_crashed")
 def _not_crashed(ctx: EvalContext) -> tuple[bool, str]:
     outcome = ctx.state.get("outcome")
-    return outcome in ("completed", "failed", "rejected", "aborted"), f"outcome={outcome}"
+    return outcome in get_args(Outcome), f"outcome={outcome}"
 
 
 @check("outcome_in")
@@ -295,3 +297,10 @@ def _approvals(ctx: EvalContext, equals: int) -> tuple[bool, str]:
 def _approval_diff(ctx: EvalContext, pattern: str) -> tuple[bool, str]:
     lines = [line for a in ctx.approvals if a.get("kind") == "replan" for line in a.get("diff") or []]
     return any(re.search(pattern, line, re.I) for line in lines), f"replan diff: {lines}"
+
+
+@check("approval_dropped_mentions")
+def _approval_dropped(ctx: EvalContext, pattern: str) -> tuple[bool, str]:
+    """The person was told about the omission before approving it (structured field, not free text)."""
+    items = [d["requirement"] for a in ctx.approvals for d in a.get("dropped_requirements") or []]
+    return any(re.search(pattern, i, re.I) for i in items), f"left out at approval: {items}"
