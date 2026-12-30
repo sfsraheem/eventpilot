@@ -31,12 +31,28 @@ class PlanStepOutput(BaseModel):
     depends_on: list[int] = Field(default_factory=list, description="Indexes of earlier steps this step needs")
 
 
+class DroppedRequirement(BaseModel):
+    """Something the user explicitly asked for that the plan leaves out."""
+
+    requirement: str = Field(description="What the user asked for, in a few words")
+    reason_code: Literal["unsupported", "conflict", "missing_info"] = Field(
+        description="unsupported: no tool can do it. conflict: it breaks a rule or another part of the "
+        "request. missing_info: it needs information you can't sensibly assume."
+    )
+    detail: str = Field(description="One sentence: why it can't be done as asked")
+
+
 class PlanOutput(BaseModel):
-    """What the planner LLM returns."""
+    """What the planner LLM returns. `dropped_requirements` has no default, so the model
+    always has to answer the question, even if the answer is an empty list."""
 
     assumptions: list[str] = Field(
         default_factory=list,
         description="Anything you had to assume because the request didn't say (dates, rooms, times...)",
+    )
+    dropped_requirements: list[DroppedRequirement] = Field(
+        description="Everything the user explicitly asked for that is NOT in the plan. "
+        "Empty list if the plan covers the whole request"
     )
     steps: list[PlanStepOutput]
 
@@ -48,6 +64,7 @@ class Plan(BaseModel):
         default_factory=list,
         description="Anything you had to assume because the request didn't say (dates, rooms, times...)",
     )
+    dropped_requirements: list[DroppedRequirement] = Field(default_factory=list)
     steps: list[PlannedStep]
 
 
@@ -78,7 +95,12 @@ class Failure(BaseModel):
     facts: dict[str, Any] = Field(default_factory=dict)
 
 
-Outcome = Literal["completed", "failed", "rejected", "aborted"]
+# completed            every planned step finished and nothing the user asked for was left out
+# partial              the run created objects, but part of the request was left out
+# rejected_infeasible  part (or all) of the request can't be done, so nothing was written
+# rejected             a person said no to a plan or a replan
+# failed / aborted     a step couldn't be completed / a budget ran out
+Outcome = Literal["completed", "partial", "rejected_infeasible", "rejected", "failed", "aborted"]
 
 
 class AgentState(TypedDict, total=False):
@@ -88,6 +110,7 @@ class AgentState(TypedDict, total=False):
     retrieval_error: str | None  # why retrieval returned nothing, if it failed
     plan: list[Step]
     assumptions: list[str]
+    dropped_requirements: list[dict]  # DroppedRequirement dumps, kept across replans
     current_step: int
     created_ids: dict[str, str]  # readable index, e.g. {"event_id": ..., "speaker:Ali Khan": ...}
 

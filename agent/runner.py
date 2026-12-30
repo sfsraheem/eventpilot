@@ -152,7 +152,7 @@ class RunManager:
         if not state.values:
             if thread_id in self.hubs:  # just started; first checkpoint not written yet
                 return {"thread_id": thread_id, "run_id": None, "status": "starting", "request": None,
-                        "steps": [], "approval": None, "summary": None}
+                        "steps": [], "approval": None, "summary": None, "dropped_requirements": []}
             raise RunError(404, "not_found", f"no run with thread_id {thread_id}")
         values = state.values
         if self.busy(thread_id):
@@ -172,6 +172,7 @@ class RunManager:
                       for s in values.get("plan", [])],
             "approval": state.interrupts[0].value if state.interrupts else None,
             "summary": values.get("summary"),
+            "dropped_requirements": values.get("dropped_requirements", []),
         }
 
     async def shutdown(self) -> None:

@@ -7,6 +7,8 @@ The graph is streamed with stream_mode=["tasks", "updates", "custom"]:
 
 Event types: node_started, retrieved, plan_ready, awaiting_approval, tool_called,
 step_result, retrying, replanning, completed, failed (+ snapshot, sent by the runner).
+"failed" means "ended without doing everything asked"; data.outcome says how: partial,
+rejected_infeasible, rejected, failed or aborted ("error" if the run crashed).
 
 Event data comes from typed state fields. Free text (titles, summaries, error detail)
 is passed through as plain strings; the UI must render it as text, never as HTML.
@@ -51,6 +53,7 @@ def to_events(mode: str, chunk: Any) -> list[dict[str, Any]]:
                 "kind": "replan" if update.get("current_step", 0) > 0 or update.get("replans", 0) > 0 else "plan",
                 "steps": [_step(s) for s in update["plan"]],
                 "assumptions": update.get("assumptions", []),
+                "dropped_requirements": update.get("dropped_requirements", []),
                 "llm_calls": update.get("llm_calls"), "cost_usd": update.get("cost_usd")}})
         elif node == "validator":
             events.append(_step_result(update))

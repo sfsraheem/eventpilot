@@ -5,7 +5,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from agent.config import Limits
-from agent.guardrails import budget_exceeded, validate_plan
+from agent.guardrails import (budget_exceeded, infeasible_outcome, request_count_problems, silent_drop_problems,
+                              validate_plan)
 from agent.pricing import cost_usd
 from agent.prompts import initial_message, planner_system_prompt, replan_message
 from agent.state import AgentState, Plan, PlannedStep, PlanOutput, Step
@@ -24,6 +25,9 @@ def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, lim
 
     An invalid plan is sent back to the model with the problems listed. Each extra
     attempt counts as a replan. Budgets are checked before every LLM call.
+
+    A valid plan may list `dropped_requirements`. They add up across replans, and the
+    approval policy decides here, in code, whether the run may continue without them.
     """
     # Native structured outputs (JSON schema). Forced tool calling, LangChain's default,
     # returns a 400 on Claude Sonnet 5.5.
@@ -39,13 +43,14 @@ def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, lim
         start = state.get("replan_from")
         frozen = plan_before[:start] if start is not None else []
         old_tail = plan_before[start:] if start is not None else []
+        dropped_before: list[dict[str, Any]] = state.get("dropped_requirements") or []
 
         if start is None:
             messages: list[BaseMessage] = [SystemMessage(system), HumanMessage(initial_message(
                 state["request"], state.get("context", []), state.get("retrieval_error")))]
         else:
             messages = [SystemMessage(system), HumanMessage(
-                replan_message(state["request"], frozen, state["failure"], old_tail))]
+                replan_message(state["request"], frozen, state["failure"], old_tail, dropped_before))]
 
         u: dict[str, Any] = {k: state.get(k, 0) for k in
                              ("llm_calls", "input_tokens", "output_tokens", "replans", "hallucinated_tools")}
@@ -66,12 +71,17 @@ def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, lim
             output: PlanOutput | None = out["parsed"]
             if output is None:
                 problems = [f"output did not match the schema: {out['parsing_error']}"]
-                new_steps, assumptions = [], []
+                new_steps, assumptions, new_drops = [], [], []
             else:
                 plan, problems = decode_plan(output)
                 new_steps, assumptions = plan.steps, plan.assumptions
-                check = validate_plan([*frozen, *new_steps], tool_schemas, limits.max_steps, frozen=frozen)
+                new_drops = _new_drops(plan, dropped_before)
+                check = validate_plan([*frozen, *new_steps], tool_schemas, limits.max_steps, frozen=frozen,
+                                      has_dropped=bool(new_drops))
                 problems += check.problems
+                if new_steps and not new_drops:  # the model says it left nothing out: check that
+                    problems += (request_count_problems(state["request"], new_steps) if start is None
+                                 else silent_drop_problems(old_tail, new_steps))
                 u["hallucinated_tools"] += len(check.hallucinated_tools)
 
             if not problems:
@@ -88,7 +98,21 @@ def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, lim
             # Replans follow deterministic 422s: the same steps would fail the same way.
             return u | {"outcome": "failed", "error": "replan made no progress (same steps as before)"}
 
+        dropped = [*dropped_before, *new_drops]
+        if outcome := infeasible_outcome(state.get("approval_policy", "human"), new_drops, new_steps, frozen):
+            not_run = old_tail if start is not None else [Step(**s.model_dump()) for s in new_steps]
+            return u | {
+                "plan": [*frozen, *(s.model_copy(update={"status": "skipped"}) if s.status == "pending" else s
+                                    for s in not_run)],
+                "assumptions": [*state.get("assumptions", []), *assumptions],
+                "dropped_requirements": dropped,
+                "approved": False,
+                "outcome": outcome,
+                "error": f"{len(new_drops)} requirement(s) can't be done as asked",
+            }
+
         return u | {
+            "dropped_requirements": dropped,
             "plan": [*frozen, *[Step(**s.model_dump()) for s in new_steps]],
             "assumptions": [*state.get("assumptions", []), *assumptions],
             "current_step": start or 0,
@@ -99,6 +123,17 @@ def make_planner(llm: BaseChatModel, tools: list[ToolSpec], schema_doc: str, lim
         }
 
     return planner
+
+
+def _new_drops(plan: Plan, before: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """This plan's dropped requirements, without repeats of ones already recorded."""
+    seen = {d["requirement"].strip().casefold() for d in before}
+    new = []
+    for d in plan.dropped_requirements:
+        if (key := d.requirement.strip().casefold()) not in seen:
+            seen.add(key)
+            new.append(d.model_dump())
+    return new
 
 
 def _calls(steps: list) -> list[tuple[str, str]]:
@@ -117,4 +152,5 @@ def decode_plan(output: PlanOutput) -> tuple[Plan, list[str]]:
             problems.append(f"step {s.index}: args_json is not a valid JSON object ({exc})")
             args = {}
         steps.append(PlannedStep(index=s.index, tool=s.tool, args=args, depends_on=s.depends_on))
-    return Plan(assumptions=output.assumptions, steps=steps), problems
+    return Plan(assumptions=output.assumptions, dropped_requirements=output.dropped_requirements,
+                steps=steps), problems

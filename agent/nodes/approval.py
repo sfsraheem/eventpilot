@@ -32,6 +32,8 @@ async def approval(state: AgentState) -> dict[str, Any]:
             "steps": [{"index": s.index, "tool": s.tool, "args": s.args} for s in remaining],
             "diff": plan_diff([p for p in previous if p["index"] >= start], remaining) if is_replan else None,
             "assumptions": state.get("assumptions", []),
+            # Everything left out so far: approving the plan means accepting these omissions.
+            "dropped_requirements": state.get("dropped_requirements", []),
         })
 
     if decision.get("action") == "approve":
