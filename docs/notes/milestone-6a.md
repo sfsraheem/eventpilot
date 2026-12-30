@@ -70,7 +70,7 @@ Milestone 6 is split into **6a** (evals and observability, this part) and **6b**
 
 ## Trade-offs and known gaps
 
-- **`partial_policy` isn't implemented** (backlog). `impossible` and `mixed` fail until it is.
+- **`partial_policy` wasn't implemented** at this point, so `impossible` and `mixed` failed. It is now: see [`partial-policy.md`](partial-policy.md).
 - **Each case runs once.** A real pass rate needs repeated runs per case (e.g. 5× at about $0.26 per full run).
 - **Heuristic checks** (`assumptions_mention`, `no_false_absence`) depend on wording.
 - **All 12 cases are a dev set;** there's no held-out set yet.

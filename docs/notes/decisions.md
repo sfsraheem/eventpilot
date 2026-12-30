@@ -55,7 +55,7 @@ Agreed after the Milestone 3 review. **Approval belongs to a specific plan, not 
 
 ## Backlog (from the Milestone 6a review)
 
-- **`partial_policy`** for requests that are only partly feasible (agreed after the 6a review; the evals `impossible` and `mixed` track it as a known gap):
+- **`partial_policy`** (done, see [`partial-policy.md`](partial-policy.md); still open: `partial_allowed` and `rolled_back`) for requests that are only partly feasible (agreed after the 6a review; the evals `impossible` and `mixed` tracked it as a known gap):
   - `all_or_nothing` (the default under `auto` approval): if anything is infeasible, write nothing; status `rejected_infeasible`.
   - `partial_with_approval` (`human`): the plan lists what's left out and why; the person approves the subset; status `partial`.
   - `partial_allowed`: only by explicit opt-in in the request ("do what you can").
