@@ -94,7 +94,7 @@ def test_unknown_args() -> None:
 
 
 def test_decode_plan_parses_args_json_and_reports_bad_json() -> None:
-    out = PlanOutput(steps=[
+    out = PlanOutput(dropped_requirements=[], steps=[
         PlanStepOutput(index=0, tool="create_event", args_json='{"name": "X"}'),
         PlanStepOutput(index=1, tool="add_session", args_json="{not json"),
         PlanStepOutput(index=2, tool="add_session", args_json='["a list"]'),

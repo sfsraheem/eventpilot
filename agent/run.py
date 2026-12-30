@@ -43,6 +43,11 @@ def show_approval_request(payload: dict[str, Any]) -> None:
         print("\n=== Plan ===")
         for s in payload["steps"]:
             print(f"  [{s['index']}] {s['tool']}({json.dumps(s['args'], ensure_ascii=False)})")
+    if dropped := payload.get("dropped_requirements"):
+        print("\n  !! NOT INCLUDED (approving means going ahead without these):")
+        for d in dropped:
+            print(f"  !! - {d['requirement']} [{d['reason_code']}]: {d['detail']}")
+        print()
     for a in payload.get("assumptions", []):
         print(f"  assumption: {a}")
 
@@ -151,6 +156,13 @@ def print_result(state: dict[str, Any]) -> None:
     print(state.get("summary", ""))
 
 
+def should_offer_rollback(state: dict[str, Any]) -> bool:
+    """After a run that stopped (failed, rejected at a replan, aborted) with objects left
+    behind. Not for "partial": those objects were approved and are meant to stay."""
+    return (state.get("outcome") not in ("completed", "partial")
+            and any(s.status == "done" for s in state.get("plan", [])))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run, resume or roll back an EventPilot request")
     group = parser.add_mutually_exclusive_group(required=True)
@@ -168,8 +180,9 @@ def main() -> None:
         return
     state = asyncio.run(run_agent(args.request, args.resume))
     print_result(state)
-    # failed, rejected (e.g. at a replan) or aborted (budget) after some writes: offer rollback.
-    if state.get("outcome") != "completed" and any(s.status == "done" for s in state.get("plan", [])):
+    if state.get("outcome") == "partial":
+        print(f"\nPart of the request was left out. To undo the rest: --rollback {state['run_id']}")
+    if should_offer_rollback(state):
         print(f"\nThe run stopped ({state.get('outcome')}) after creating some objects.")
         asyncio.run(run_rollback(state["run_id"]))
 

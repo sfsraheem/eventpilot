@@ -12,6 +12,9 @@ def summarizer(state: AgentState) -> dict[str, Any]:
     """
     plan: list[Step] = state.get("plan") or []
     outcome = state.get("outcome") or ("completed" if plan and all(s.status == "done" for s in plan) else "failed")
+    dropped = state.get("dropped_requirements") or []
+    if dropped and outcome == "completed":
+        outcome = "partial"  # all planned steps finished, but the plan wasn't the whole request
     created = Counter(s.tool for s in plan if s.status == "done")
     labels = {"create_event": "event", "add_speaker": "speaker", "add_session": "session", "create_booth": "booth"}
 
@@ -22,6 +25,9 @@ def summarizer(state: AgentState) -> dict[str, Any]:
         lines.append(f"Event id: {event_id}")
     if state.get("error"):
         lines.append(f"Stopped because: {state['error']}")
+    if dropped:
+        lines.append("Left out:")
+        lines += [f"  - {d['requirement']} ({d['reason_code']}): {d['detail']}" for d in dropped]
     for f in state.get("failures", []):
         lines.append(f"  step {f['step_index']} {f['tool']}: {f['code']} ({f['kind']})")
     if skipped := [s.index for s in plan if s.status == "skipped"]:
@@ -33,4 +39,6 @@ def summarizer(state: AgentState) -> dict[str, Any]:
         lines += [f"  - {a}" for a in state["assumptions"]]
     if outcome == "failed" and created:
         lines.append("Some objects were created before the failure. Rollback can remove them (Milestone 4b).")
+    if outcome == "partial" and state.get("error") and created:
+        lines.append("Objects created before the run stopped were kept. Rollback can remove them.")
     return {"outcome": outcome, "summary": "\n".join(lines)}

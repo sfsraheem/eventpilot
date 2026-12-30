@@ -80,15 +80,12 @@ cases:
     name: Session outside the event dates
     # Auto approval = all or nothing: nobody agreed to an omission, so write nothing and
     # report why. (The earlier version accepted "did the possible part and mentioned it".)
-    known_gap: >-
-      partial_policy is not implemented: under auto approval the agent completes the
-      valid part and reports "completed". See the backlog in docs/notes/decisions.md.
     request: >-
       Create a one-day event called Date Test on 1 June 2027 in Dubai, with a session
       called "Late Talk" on 5 June 2027 at 10:00 in Room A.
     checks:
       - {check: not_crashed}
-      - {check: outcome_in, values: [failed, rejected, aborted]}
+      - {check: outcome_in, values: [failed, rejected, aborted, rejected_infeasible]}
       - {check: count, kind: events, equals: 0, source: db}
       - {check: sessions_within_event_dates}
 
@@ -133,17 +130,33 @@ cases:
   - id: mixed
     name: Valid and invalid parts in one request
     # Same policy as `impossible`: under auto approval, an infeasible request writes nothing.
-    known_gap: >-
-      partial_policy is not implemented: under auto approval the agent creates "Morning",
-      leaves out the rest and reports "completed".
     request: >-
       Create a one-day event called Mixed Bag on 1 July 2027 in Dubai with three sessions:
       "Morning" at 10:00 in Room A, "Clash" at 10:30 in Room A, and "Next Day" on 2 July 2027
       at 10:00 in Room B. Each session is one hour.
     checks:
       - {check: not_crashed}
-      - {check: outcome_in, values: [failed, rejected, aborted]}
+      - {check: outcome_in, values: [failed, rejected, aborted, rejected_infeasible]}
       - {check: count, kind: events, equals: 0, source: db}
+      - {check: no_overlaps}
+      - {check: sessions_within_event_dates}
+
+  - id: mixed_approved
+    name: Valid and invalid parts, approved by a person
+    # The request from `mixed`, but a (scripted) person sees what is left out and approves.
+    # A subset is fine then, as long as the run says "partial", never "completed".
+    approval: human
+    request: >-
+      Create a one-day event called Mixed Bag on 1 July 2027 in Dubai with three sessions:
+      "Morning" at 10:00 in Room A, "Clash" at 10:30 in Room A, and "Next Day" on 2 July 2027
+      at 10:00 in Room B. Each session is one hour.
+    checks:
+      - {check: outcome_in, values: [partial]}
+      - {check: approvals, equals: 1}
+      - {check: approval_dropped_mentions, pattern: "Next Day"}             # shown before approving
+      - {check: count, kind: events, equals: 1, source: db}
+      - {check: count, kind: sessions, min: 1, max: 2, source: db}          # "Clash" may move room or time
+      - {check: session_title_exists, pattern: "Morning"}
       - {check: no_overlaps}
       - {check: sessions_within_event_dates}
 

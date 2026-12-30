@@ -104,8 +104,8 @@ class RunLogger:
         with self._sessions() as db, db.begin():
             run = db.get(AgentRun, uuid.UUID(run_id))
             assert run is not None
-            run.status = outcome  # completed | failed | rejected | aborted
-            run.success = outcome == "completed"
+            run.status = outcome  # completed | partial | rejected_infeasible | rejected | failed | aborted
+            run.success = outcome == "completed"  # "partial" is not a success: something was left out
             run.plan_json = [s.model_dump() for s in plan]
             run.total_steps = len(plan)
             run.failed_steps = failed

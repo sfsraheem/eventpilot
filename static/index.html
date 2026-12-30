@@ -67,6 +67,11 @@
   .diff .chg { background: color-mix(in srgb, var(--standby) 14%, transparent); }
   .diff .add { background: color-mix(in srgb, var(--go) 14%, transparent); }
   .diff .del { background: color-mix(in srgb, var(--hold) 12%, transparent); text-decoration: line-through; }
+  .dropped { background: color-mix(in srgb, var(--hold) 9%, transparent); border-left: 3px solid var(--hold); border-radius: 4px; padding: 10px 12px; margin: 0 0 12px; }
+  .decision .dropped .label { color: var(--hold); margin-bottom: 6px; }
+  .dropped ul { margin: 0; padding-left: 18px; font-size: 14px; }
+  .dropped li { margin-bottom: 4px; overflow-wrap: anywhere; }
+  .dropped .why { color: var(--slate); font-size: 13px; }
   .decision .assumptions-label { margin-top: 18px; }  /* beats `.decision p` */
   .assumptions { margin: 0 0 12px; padding-left: 18px; font-size: 13.5px; }
   .assumptions li { margin-bottom: 4px; }
@@ -169,6 +174,10 @@
       <h2 id="decision-title">Approve this plan?</h2>
       <p id="decision-sub"></p>
       <ul id="diff" class="diff" hidden></ul>
+      <div id="dropped-box" class="dropped" hidden>
+        <p class="label">Not included</p>
+        <ul id="dropped"></ul>
+      </div>
       <div class="row">
         <button id="approve" class="btn go">Approve and run</button>
         <button id="reject" class="btn ghost">Reject</button>
@@ -299,14 +308,14 @@
       case "snapshot": return `reconnected: run is ${String(d.status).replaceAll("_", " ")}`;
       case "node_started": return d.node;
       case "retrieved": return d.error ? `document search failed (${d.error})` : `${d.chunks} chunk(s)`;
-      case "plan_ready": return `${d.kind} with ${d.steps.length} step(s)`;
+      case "plan_ready": return `${d.kind} with ${d.steps.length} step(s)${(d.dropped_requirements || []).length ? `, ${d.dropped_requirements.length} left out` : ""}`;
       case "awaiting_approval": return d.kind === "replan" ? "replan needs approval" : "plan needs approval";
       case "tool_called": return `[${pad(d.step_index)}] ${d.tool} ${short(d.args, 100)}`;
       case "step_result": return d.status === "done" ? `[${pad(d.step_index)}] done ${d.id || ""}` : `[${pad(d.step_index)}] ${d.code}: ${short(d.detail || "", 140)}`;
       case "retrying": return `step ${pad(d.step_index)}: ${d.code}, attempt ${d.attempt}`;
       case "replanning": return `step ${pad(d.step_index)}: ${d.code}`;
       case "completed": return "completed";
-      case "failed": return `${d.outcome || "failed"}${d.error ? ": " + d.error : ""}`;
+      case "failed": return `${String(d.outcome || "failed").replaceAll("_", " ")}${d.error ? ": " + d.error : ""}`;
       default: return short(d);
     }
   }
@@ -342,6 +351,17 @@
     renderCues();
   }
 
+  // What the plan leaves out. Model-written text, so textContent only (via el()).
+  const REASON = { unsupported: "not supported", conflict: "conflict", missing_info: "missing information" };
+  function renderDropped(items) {
+    $("dropped-box").hidden = !items.length;
+    $("dropped").replaceChildren(...items.map((d) => {
+      const li = el("li", d.requirement);
+      li.append(el("div", `${REASON[d.reason_code] || d.reason_code}: ${d.detail}`, "why"));
+      return li;
+    }));
+  }
+
   function showDecision(p) {
     const replan = p.kind === "replan";
     $("decision-title").textContent = replan ? "Approve these changes?" : "Approve this plan?";
@@ -354,7 +374,9 @@
     for (const line of p.diff || []) diff.append(el("li", line, line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "chg"));
     const list = $("assumptions");
     list.replaceChildren(...(p.assumptions || []).map((a) => el("li", a)));
-    $("approve").textContent = replan ? "Approve changes" : "Approve and run";
+    const dropped = p.dropped_requirements || [];
+    renderDropped(dropped);
+    $("approve").textContent = dropped.length ? "Approve without these" : replan ? "Approve changes" : "Approve and run";
     $("approve").disabled = $("reject").disabled = false;
     $("decision").hidden = false;
     if (p.steps && (!steps.length || !replan)) setSteps(p.steps.map((s) => ({ ...s, status: "pending" })), p.kind);
@@ -376,9 +398,12 @@
     renderCues();
     if (summary) { $("summary").textContent = summary; $("summary-box").hidden = false; }
     const made = steps.filter((s) => s.status === "done").length;
-    const text = { completed: `Done: ${createdSentence() || `${made} steps`}`, rejected: "Plan rejected; nothing was written",
+    const text = { completed: `Done: ${createdSentence() || `${made} steps`}`,
+                   partial: `Partly done: ${createdSentence() || `${made} steps`}. Some of the request was left out`,
+                   rejected_infeasible: "Can't be done as asked; nothing was written",
+                   rejected: made ? `Changes rejected; ${made} of ${steps.length} steps were already done` : "Plan rejected; nothing was written",
                    aborted: "Stopped: budget reached", error: "The run crashed" }[outcome] || `Stopped: ${made} of ${steps.length} steps done`;
-    setState(text, outcome === "completed" ? "done" : outcome === "rejected" ? "idle" : "failed");
+    setState(text, outcome === "completed" ? "done" : outcome === "partial" ? "waiting" : outcome === "rejected" ? "idle" : "failed");
   }
 
   function handle(ev) {
@@ -393,7 +418,7 @@
         setSteps(d.steps || []);
         $("resume").hidden = d.status !== "interrupted";
         if (d.status === "awaiting_approval" && d.approval) showDecision(d.approval);
-        else if (["completed", "failed", "rejected", "aborted"].includes(d.status)) finish(d.status, d.summary);
+        else if (["completed", "partial", "rejected_infeasible", "rejected", "failed", "aborted"].includes(d.status)) finish(d.status, d.summary);
         else setState(d.status === "interrupted" ? "Stopped mid-run: resume to continue" : "Running", d.status === "interrupted" ? "waiting" : "running");
         break;
       case "node_started":
@@ -492,12 +517,15 @@
 
   async function decide(action) {
     $("approve").disabled = $("reject").disabled = true;
+    // Update the page before sending: a fast run can finish (or ask again) before the
+    // response arrives, and that newer state must not be overwritten.
+    $("decision").hidden = true;
+    setState(action === "approve" ? "Approved; running" : "Rejecting", "running");
     try {
       await post(`/agent/runs/${encodeURIComponent(threadId)}/${action}`,
                  action === "reject" ? { reason: $("reason").value || "rejected in the UI" } : null);
-      $("decision").hidden = true;
-      setState(action === "approve" ? "Approved; running" : "Rejecting", "running");
     } catch (e) {
+      $("decision").hidden = false;
       $("approve").disabled = $("reject").disabled = false;
       setState(`Couldn't ${action}: ${e.message}`, "failed");
     }

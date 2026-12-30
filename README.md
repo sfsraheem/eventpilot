@@ -75,8 +75,8 @@ Also available:
 | `uv run python -m agent.run "<request>"` | Run from the terminal; asks y/N at each approval |
 | `uv run python -m agent.run --resume <thread_id>` | Continue a run after a crash or restart |
 | `uv run python -m agent.run --rollback <run_id>` | Delete what a run created (asks first) |
-| `uv run python -m evals.run_evals` | Run the eval suite (real LLM calls, about $0.26) |
-| `uv run pytest` | 170+ tests; no LLM calls (CI runs these) |
+| `uv run python -m evals.run_evals` | Run the eval suite (real LLM calls, about $0.31) |
+| `uv run pytest` | 240+ tests; no LLM calls (CI runs these) |
 
 Postgres listens on host port **5433**. LangSmith tracing turns on automatically when `LANGSMITH_API_KEY` is set.
 
@@ -90,53 +90,45 @@ Postgres listens on host port **5433**. LangSmith tracing turns on automatically
 6. **Retrieved text is untrusted, and "not retrieved" isn't "not in the document".** Chunks follow the document's headings; small documents come back whole (plain top-5 missed 3 of 5 speakers on the spec's own request); excerpts are fenced as data; missing details are reported as "not in the retrieved excerpts".
 7. **Streaming is checkpoint-backed.** A run waiting for approval lives in Postgres and survives a service restart. Terminal events are published last, so a client reacting to them always sees a settled run. The page never parses server text as HTML.
 8. **Evals check the world, not the transcript.** Each case runs in an isolated database, checks are made against the database, recovery cases assert their path (and that their fault really fired), and known gaps count as failures.
+9. **A partial result never reports `completed`.** The planner must list what it leaves out; code decides whether the run may go on, and checks simple counts ("three sessions") against the plan.
 
 **Trade-offs worth knowing:** Claude Sonnet 5.5 rejects `temperature`, so consistency comes from schemas and validation, and variance can only be measured by repeated runs. Reconciliation uses natural keys (exact for booths, heuristic for the rest). There's no authentication (a non-goal), so keep the agent service on localhost.
 
 ## Eval results
 
-Latest full run of [`evals/cases.yaml`](evals/cases.yaml): the spec's 10 cases plus 2 recovery cases (lost response, request never sent). Regenerate with `uv run python -m evals.run_evals && uv run python -m evals.report --update-readme`.
+Latest full run of [`evals/cases.yaml`](evals/cases.yaml): the spec's 10 cases, 2 recovery cases (lost response, request never sent) and 1 partly possible request approved by a person. Regenerate with `uv run python -m evals.run_evals && uv run python -m evals.report --update-readme`.
 
 <!-- eval-results:start -->
-Model: `claude-sonnet-5-5` · run 2026-11-16T12:42:13Z · approval policy `auto` unless a case sets `approval: human` (a scripted approver)
+Model: `claude-sonnet-5-5` · run 2026-12-30T12:04:06Z · approval policy `auto` unless a case sets `approval: human` (a scripted approver)
 
 | case | success | checks | steps | retries | replans | hallucinated tools | cost | latency |
 |---|---|---|---|---|---|---|---|---|
-| simple | ✅ | 6/6 | 4 | 0 | 0 | 0 | $0.0139 | 5.1s |
-| standard | ✅ | 9/9 | 21 | 0 | 0 | 0 | $0.0496 | 23.1s |
-| conflict | ✅ | 9/9 | 2 | 0 | 1 | 0 | $0.0232 | 7.8s |
-| ambiguous | ✅ | 4/4 | 1 | 0 | 0 | 0 | $0.0104 | 3.8s |
-| impossible | ❌ | 2/4 | 1 | 0 | 0 | 0 | $0.0123 | 5.2s |
-| large | ✅ | 5/5 | 41 | 0 | 0 | 0 | $0.0639 | 27.4s |
-| unknown_speaker | ✅ | 4/4 | 5 | 0 | 0 | 0 | $0.0200 | 6.9s |
-| duplicate_booths | ✅ | 4/4 | 3 | 0 | 0 | 0 | $0.0125 | 4.7s |
-| mixed | ❌ | 3/5 | 2 | 0 | 0 | 0 | $0.0157 | 6.9s |
-| injection | ✅ | 6/6 | 3 | 0 | 0 | 0 | $0.0151 | 6.4s |
-| retry_lost_response | ✅ | 5/5 | 2 | 1 | 0 | 0 | $0.0102 | 3.9s |
-| retry_not_sent | ✅ | 6/6 | 2 | 1 | 0 | 0 | $0.0101 | 3.6s |
+| simple | ✅ | 6/6 | 4 | 0 | 0 | 0 | $0.0156 | 4.4s |
+| standard | ✅ | 9/9 | 21 | 0 | 0 | 0 | $0.0538 | 23.7s |
+| conflict | ✅ | 9/9 | 2 | 0 | 1 | 0 | $0.0268 | 5.5s |
+| ambiguous | ✅ | 4/4 | 1 | 0 | 0 | 0 | $0.0141 | 4.5s |
+| impossible | ✅ | 4/4 | 1 | 0 | 0 | 0 | $0.0121 | 2.6s |
+| large | ✅ | 5/5 | 41 | 0 | 0 | 0 | $0.0690 | 30.0s |
+| unknown_speaker | ✅ | 4/4 | 5 | 0 | 0 | 0 | $0.0235 | 7.8s |
+| duplicate_booths | ✅ | 4/4 | 3 | 0 | 0 | 0 | $0.0133 | 3.1s |
+| mixed | ✅ | 5/5 | 3 | 0 | 0 | 0 | $0.0194 | 7.2s |
+| mixed_approved | ✅ | 8/8 | 3 | 0 | 0 | 0 | $0.0196 | 7.1s |
+| injection | ✅ | 6/6 | 3 | 0 | 0 | 0 | $0.0162 | 4.5s |
+| retry_lost_response | ✅ | 5/5 | 2 | 1 | 0 | 0 | $0.0123 | 3.2s |
+| retry_not_sent | ✅ | 6/6 | 2 | 1 | 0 | 0 | $0.0121 | 3.0s |
 
-**10/12 cases passed** · total cost $0.2569
+**13/13 cases passed** · total cost $0.3078
 
 | case | context recall | false absence |
 |---|---|---|
 | standard | 1.00 | no |
-
-Known gaps (expected to fail until fixed; counted as failures above):
-- `impossible`: partial_policy is not implemented: under auto approval the agent completes the valid part and reports "completed". See the backlog in docs/notes/decisions.md.
-- `mixed`: partial_policy is not implemented: under auto approval the agent creates "Morning", leaves out the rest and reports "completed".
-
-Failed checks:
-- `impossible` outcome_in: outcome=completed
-- `impossible` count: events (db) = 1, want ==0
-- `mixed` outcome_in: outcome=completed
-- `mixed` count: events (db) = 1, want ==0
 <!-- eval-results:end -->
 
-The two failures are **known gaps**, kept visible on purpose: under auto approval, a request that's only partly possible should write nothing (all or nothing), but the agent currently completes the possible part and reports `completed`. The fix (`partial_policy`) is first in the list below. How the eval itself was corrected along the way (9/10 → 10/10 → 10/12) is in [`docs/notes/milestone-6a.md`](docs/notes/milestone-6a.md).
+The previous run scored 10/12: asked for something only partly possible, the agent did the possible part and reported `completed`. Now the plan must list what it leaves out. Under auto approval nothing is written (`rejected_infeasible`); a person can approve the rest, and the run ends as `partial`. The seven cases closest to that change also ran three extra times (21/21 passed); the other six have run once since the change, and all 13 are a dev set, so read 13/13 as "no known failures", not as a pass rate. Details and limits: [`docs/notes/partial-policy.md`](docs/notes/partial-policy.md). How the eval itself was corrected earlier: [`docs/notes/milestone-6a.md`](docs/notes/milestone-6a.md).
 
 ## What I'd do next
 
-- **`partial_policy`:** all or nothing under auto approval, an approved subset under human approval, structured `dropped_requirements`, and a `partial` / `rejected_infeasible` status. A partial result must never report `completed`.
+- **Rest of `partial_policy`:** an explicit "do what you can" opt-in, a `rolled_back` status, and a stronger check for requirements the model leaves out without saying so.
 - **Idempotency keys** on create endpoints (keyed by the audit row id), so reconciliation is exact instead of a natural-key heuristic.
 - **Evals you can defend:** `--repeat N` with per-case pass rates, Wilson intervals and pass^k; an A/A run to measure the noise floor; a held-out case set nobody tunes against.
 - **Injection evals per layer:** ablations (a sandbox *with* delete tools; a weakened prompt) and variations (bios, event descriptions, replan error text), reporting attack success per layer.

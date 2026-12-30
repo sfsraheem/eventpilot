@@ -20,7 +20,7 @@ from agent.config import Limits
 from agent.graph import build_graph, run_config
 from agent.guardrails import GuardrailViolation
 from agent.nodes.executor import make_executor
-from agent.state import PlannedStep, PlanOutput, PlanStepOutput
+from agent.state import DroppedRequirement, PlannedStep, PlanOutput, PlanStepOutput
 from agent.tools import ToolOutcome, ToolSpec
 from app.models import AgentAction, AgentRun
 from observability.run_logger import RunLogger
@@ -39,9 +39,10 @@ def S(index: int, tool: str, depends_on: list[int] | None = None, **args: Any) -
 
 
 class FakeLLM:
-    """Returns scripted plans in order, one per call, and records the prompts it saw."""
+    """Returns scripted plans in order, one per call, and records the prompts it saw.
+    A plan is a list of steps, or (steps, dropped requirements)."""
 
-    def __init__(self, *plans: list[PlannedStep], tokens: tuple[int, int] = (1000, 200)) -> None:
+    def __init__(self, *plans: list[PlannedStep] | tuple[list[PlannedStep], list[DroppedRequirement]], tokens: tuple[int, int] = (1000, 200)) -> None:
         self.plans = list(plans)
         self.prompts: list[list[BaseMessage]] = []
         self.raw = AIMessage(content="", usage_metadata={
@@ -52,8 +53,9 @@ class FakeLLM:
 
     async def ainvoke(self, messages: list[BaseMessage]) -> dict:
         self.prompts.append(messages)
-        steps = self.plans.pop(0)
-        parsed = PlanOutput(assumptions=[f"plan {len(self.prompts)}"], steps=[
+        plan = self.plans.pop(0)
+        steps, dropped = plan if isinstance(plan, tuple) else (plan, [])
+        parsed = PlanOutput(assumptions=[f"plan {len(self.prompts)}"], dropped_requirements=dropped, steps=[
             PlanStepOutput(index=s.index, tool=s.tool, args_json=json.dumps(s.args), depends_on=s.depends_on)
             for s in steps])
         return {"raw": self.raw, "parsed": parsed, "parsing_error": None}
@@ -99,12 +101,12 @@ BOOTH = S(3, "create_booth", [0], event_id="$step0.id", sponsor_name="Acme", tie
 
 async def run(llm: FakeLLM, tools: FakeTools, policy: str = "auto", limits: Limits = LIMITS,
               logger: RunLogger | None = None, run_id: str | None = None,
-              decisions: list[dict] | None = None) -> tuple[dict, list[dict]]:
+              decisions: list[dict] | None = None, request: str = "set it up") -> tuple[dict, list[dict]]:
     """Run the graph to the end, answering interrupts from `decisions`. Returns
     (final state, list of interrupt payloads seen)."""
     graph = build_graph(llm, TOOLS, "schema", tools, memory_checkpointer(), limits, MODEL, logger)  # type: ignore[arg-type]
     config = run_config(str(uuid.uuid4()), limits)
-    state = {"request": "set it up", "approval_policy": policy} | ({"run_id": run_id} if run_id else {})
+    state = {"request": request, "approval_policy": policy} | ({"run_id": run_id} if run_id else {})
     result = await graph.ainvoke(state, config)
     seen, answers = [], list(decisions or [])
     while result.get("__interrupt__"):

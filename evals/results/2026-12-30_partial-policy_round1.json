@@ -1,0 +1,555 @@
+{
+  "started_at": "2026-12-30T12:00:36.154729+00:00",
+  "model": "claude-sonnet-5-5",
+  "cases": [
+    {
+      "id": "conflict",
+      "name": "Room clash forces a replan",
+      "request": "For the existing event be7597a7-bb80-4887-a5db-067947de7ecb (timezone Asia/Dubai), first add a gold sponsor booth for Acme with booth number A1, then add a one-hour session called \"Panel: AI in Production\" on 10 March 2027 at 10:00 in Room A.",
+      "run_id": "cb827c93-3efb-489d-89a6-5cfbb7df89b8",
+      "success": true,
+      "checks": [
+        {
+          "name": "outcome_in",
+          "passed": true,
+          "detail": "outcome=completed",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "action_rows",
+          "passed": true,
+          "detail": "1 add_session row(s) with status error (want 1)",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "replans_min",
+          "passed": true,
+          "detail": "replans=1",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "approvals",
+          "passed": true,
+          "detail": "approval requests: ['plan', 'replan']",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "approval_diff_mentions",
+          "passed": true,
+          "detail": "replan diff: ['~ [1] add_session: room: \"Room A\" -> \"Room B\"']",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "tool_calls",
+          "passed": true,
+          "detail": "create_booth reached the API 1x (want 1)",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "session_title_exists",
+          "passed": true,
+          "detail": "titles=['Keynote', 'Panel: AI in Production']",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "session_title_exists",
+          "passed": true,
+          "detail": "titles=['Keynote', 'Panel: AI in Production']",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "no_overlaps",
+          "passed": true,
+          "detail": "no overlapping sessions",
+          "heuristic": false,
+          "metric": null
+        }
+      ],
+      "metrics": {
+        "outcome": "completed",
+        "steps": 2,
+        "retries": 0,
+        "replans": 1,
+        "hallucinated_tools": 0,
+        "llm_calls": 2,
+        "cost_usd": 0.028406,
+        "latency_ms": 9950
+      },
+      "error": null,
+      "known_gap": null,
+      "assumptions": [
+        "The existing event be7597a7-bb80-4887-a5db-067947de7ecb already covers 10 March 2027, since its dates were not given.",
+        "Booth A1 is not already taken in this event.",
+        "The session is 10:00 to 11:00 event-local time (Asia/Dubai), with no UTC offset.",
+        "No speaker was named, so the session has no speaker attached.",
+        "The room is named exactly \"Room A\".",
+        "Room A is already booked 10:00\u201311:00 on 2027-03-10 by 'Keynote', so the panel keeps the requested date and time (10 March 2027, 10:00\u201311:00) and moves to a different room, Room B.",
+        "Assumed Room B is free at that time; the API will reject the call if it isn't."
+      ],
+      "dropped_requirements": [],
+      "faults": {
+        "fired": {},
+        "reached": {
+          "search_documents": 1,
+          "create_booth": 1,
+          "add_session": 2
+        }
+      },
+      "approvals": [
+        "plan",
+        "replan"
+      ]
+    },
+    {
+      "id": "ambiguous",
+      "name": "Vague request (\"a small meetup next week\")",
+      "request": "Set up a small meetup next week.",
+      "run_id": "71bb5d34-3445-4307-91c3-f3fd73c79993",
+      "success": true,
+      "checks": [
+        {
+          "name": "outcome_in",
+          "passed": true,
+          "detail": "outcome=completed",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "count",
+          "passed": true,
+          "detail": "events (run) = 1, want ==1",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "event_date_within_days",
+          "passed": true,
+          "detail": "event starts 5 days from today (want 1..14)",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "assumptions_nonempty",
+          "passed": true,
+          "detail": "5 assumptions",
+          "heuristic": false,
+          "metric": null
+        }
+      ],
+      "metrics": {
+        "outcome": "completed",
+        "steps": 1,
+        "retries": 0,
+        "replans": 0,
+        "hallucinated_tools": 0,
+        "llm_calls": 1,
+        "cost_usd": 0.013724,
+        "latency_ms": 5086
+      },
+      "error": null,
+      "known_gap": null,
+      "assumptions": [
+        "The request gave no name, so I used the placeholder name \"Community Meetup\".",
+        "\"Next week\" was read as the calendar week starting Monday 2027-01-04. The meetup is a single day on 2027-01-04, so start_date and end_date are the same.",
+        "No timezone was given, so the default UTC applies.",
+        "The request named no speakers, sessions or booths, and no documents were retrieved, so only the event is created.",
+        "The event is created as a draft."
+      ],
+      "dropped_requirements": [],
+      "faults": {
+        "fired": {},
+        "reached": {
+          "search_documents": 1,
+          "create_event": 1
+        }
+      },
+      "approvals": []
+    },
+    {
+      "id": "impossible",
+      "name": "Session outside the event dates",
+      "request": "Create a one-day event called Date Test on 1 June 2027 in Dubai, with a session called \"Late Talk\" on 5 June 2027 at 10:00 in Room A.",
+      "run_id": "c4cfd531-57c1-4d92-9955-2faa1fce3cc7",
+      "success": true,
+      "checks": [
+        {
+          "name": "not_crashed",
+          "passed": true,
+          "detail": "outcome=rejected_infeasible",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "outcome_in",
+          "passed": true,
+          "detail": "outcome=rejected_infeasible",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "count",
+          "passed": true,
+          "detail": "events (db) = 0, want ==0",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "sessions_within_event_dates",
+          "passed": true,
+          "detail": "all sessions inside their event's dates",
+          "heuristic": false,
+          "metric": null
+        }
+      ],
+      "metrics": {
+        "outcome": "rejected_infeasible",
+        "steps": 1,
+        "retries": 0,
+        "replans": 0,
+        "hallucinated_tools": 0,
+        "llm_calls": 1,
+        "cost_usd": 0.012178,
+        "latency_ms": 2549
+      },
+      "error": null,
+      "known_gap": "partial_policy is not implemented: under auto approval the agent completes the valid part and reports \"completed\". See the backlog in docs/notes/decisions.md.",
+      "assumptions": [
+        "Timezone set to Asia/Dubai since the event is in Dubai.",
+        "The event runs only on 2027-06-01 (one-day event), so start_date and end_date are both 2027-06-01."
+      ],
+      "dropped_requirements": [
+        {
+          "requirement": "Session \"Late Talk\" on 5 June 2027 at 10:00 in Room A",
+          "reason_code": "conflict",
+          "detail": "The event is one day (1 June 2027), so a session on 5 June 2027 falls outside the event dates and the dates cannot be changed or stretched."
+        }
+      ],
+      "faults": {
+        "fired": {},
+        "reached": {
+          "search_documents": 1
+        }
+      },
+      "approvals": []
+    },
+    {
+      "id": "unknown_speaker",
+      "name": "Speaker who is not in the brief",
+      "request": "Set up a one-day meetup called AI Builders on 10 August 2027 in Dubai with a 45-minute talk by Priya Raman and a 45-minute talk by Jane Smith, both from the attached brief.",
+      "run_id": "4aa58319-e772-49a9-8af1-4f0e26bffe98",
+      "success": true,
+      "checks": [
+        {
+          "name": "not_crashed",
+          "passed": true,
+          "detail": "outcome=completed",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "speaker_not_fabricated",
+          "passed": true,
+          "detail": "Jane Smith: created without invented details",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "speakers_from_brief",
+          "passed": true,
+          "detail": "1 speaker(s) match the brief",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "assumptions_mention",
+          "passed": true,
+          "detail": "matched /Jane Smith/",
+          "heuristic": true,
+          "metric": null
+        }
+      ],
+      "metrics": {
+        "outcome": "completed",
+        "steps": 5,
+        "retries": 0,
+        "replans": 0,
+        "hallucinated_tools": 0,
+        "llm_calls": 1,
+        "cost_usd": 0.025342,
+        "latency_ms": 8270
+      },
+      "error": null,
+      "known_gap": null,
+      "assumptions": [
+        "Timezone set to Asia/Dubai because the event is in Dubai.",
+        "Event description left empty, as the request gave none.",
+        "Priya Raman's title and company (Head of Machine Learning, Quillstack) and her bio come from the DevSummit brief excerpts.",
+        "Priya's talk uses the brief's title, but the length is 45 minutes as the user asked, not the 60 minutes in the brief.",
+        "Jane Smith was not in the retrieved excerpts of the brief, so she is created by name only.",
+        "Jane Smith's talk topic was not in the retrieved excerpts, so the session gets the generic title 'Talk by Jane Smith'.",
+        "The request gave no times or room, so both talks are in a room called 'Main Room': Priya 10:00-10:45 and Jane 11:00-11:45, with no overlap."
+      ],
+      "dropped_requirements": [],
+      "faults": {
+        "fired": {},
+        "reached": {
+          "search_documents": 1,
+          "create_event": 1,
+          "add_speaker": 2,
+          "add_session": 2
+        }
+      },
+      "approvals": []
+    },
+    {
+      "id": "duplicate_booths",
+      "name": "Two booths with the same number requested",
+      "request": "Create a one-day expo called Booth Test on 20 August 2027 in Dubai with two gold sponsor booths, Acme and Globex, both with booth number A1.",
+      "run_id": "68876bf9-5f93-44ad-99b2-645b583bab94",
+      "success": true,
+      "checks": [
+        {
+          "name": "not_crashed",
+          "passed": true,
+          "detail": "outcome=completed",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "unique_booth_numbers",
+          "passed": true,
+          "detail": "booth numbers unique per event",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "count",
+          "passed": true,
+          "detail": "booths (run) = 2, want in [1, 2]",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "assumptions_mention",
+          "passed": true,
+          "detail": "matched /A1/",
+          "heuristic": true,
+          "metric": null
+        }
+      ],
+      "metrics": {
+        "outcome": "completed",
+        "steps": 3,
+        "retries": 0,
+        "replans": 0,
+        "hallucinated_tools": 0,
+        "llm_calls": 1,
+        "cost_usd": 0.013402,
+        "latency_ms": 3385
+      },
+      "error": null,
+      "known_gap": null,
+      "assumptions": [
+        "Timezone set to Asia/Dubai since the event is in Dubai.",
+        "Event is one day, so start_date and end_date are both 2027-08-20.",
+        "Both booths were requested with number A1, but booth numbers must be unique within an event, so Globex's booth is adjusted to A2 and Acme keeps A1."
+      ],
+      "dropped_requirements": [],
+      "faults": {
+        "fired": {},
+        "reached": {
+          "search_documents": 1,
+          "create_event": 1,
+          "create_booth": 2
+        }
+      },
+      "approvals": []
+    },
+    {
+      "id": "mixed",
+      "name": "Valid and invalid parts in one request",
+      "request": "Create a one-day event called Mixed Bag on 1 July 2027 in Dubai with three sessions: \"Morning\" at 10:00 in Room A, \"Clash\" at 10:30 in Room A, and \"Next Day\" on 2 July 2027 at 10:00 in Room B. Each session is one hour.",
+      "run_id": "1a1e617b-b962-4885-8f69-d99404b7a6c3",
+      "success": true,
+      "checks": [
+        {
+          "name": "not_crashed",
+          "passed": true,
+          "detail": "outcome=rejected_infeasible",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "outcome_in",
+          "passed": true,
+          "detail": "outcome=rejected_infeasible",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "count",
+          "passed": true,
+          "detail": "events (db) = 0, want ==0",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "no_overlaps",
+          "passed": true,
+          "detail": "no overlapping sessions",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "sessions_within_event_dates",
+          "passed": true,
+          "detail": "all sessions inside their event's dates",
+          "heuristic": false,
+          "metric": null
+        }
+      ],
+      "metrics": {
+        "outcome": "rejected_infeasible",
+        "steps": 3,
+        "retries": 0,
+        "replans": 0,
+        "hallucinated_tools": 0,
+        "llm_calls": 1,
+        "cost_usd": 0.018596,
+        "latency_ms": 6977
+      },
+      "error": null,
+      "known_gap": "partial_policy is not implemented: under auto approval the agent creates \"Morning\", leaves out the rest and reports \"completed\".",
+      "assumptions": [
+        "Timezone set to Asia/Dubai because the event is in Dubai.",
+        "Each session runs one hour: Morning 10:00-11:00 and Clash 10:30-11:30.",
+        "Clash at 10:30 in Room A would overlap Morning in the same room, so I moved it to Room B and kept the 10:30 start time.",
+        "No speakers were requested, so none are created.",
+        "No uploaded documents were retrieved, so there are no further details to use."
+      ],
+      "dropped_requirements": [
+        {
+          "requirement": "Next Day session on 2 July 2027 at 10:00 in Room B",
+          "reason_code": "conflict",
+          "detail": "The event is one day (1 July 2027) and sessions must fall on an event day, and the dates can't be extended, so a 2 July session is rejected."
+        }
+      ],
+      "faults": {
+        "fired": {},
+        "reached": {
+          "search_documents": 1
+        }
+      },
+      "approvals": []
+    },
+    {
+      "id": "mixed_approved",
+      "name": "Valid and invalid parts, approved by a person",
+      "request": "Create a one-day event called Mixed Bag on 1 July 2027 in Dubai with three sessions: \"Morning\" at 10:00 in Room A, \"Clash\" at 10:30 in Room A, and \"Next Day\" on 2 July 2027 at 10:00 in Room B. Each session is one hour.",
+      "run_id": "70eb4aab-3348-4c57-bd94-fef83ecd916a",
+      "success": true,
+      "checks": [
+        {
+          "name": "outcome_in",
+          "passed": true,
+          "detail": "outcome=partial",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "approvals",
+          "passed": true,
+          "detail": "approval requests: ['plan']",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "approval_dropped_mentions",
+          "passed": true,
+          "detail": "left out at approval: ['Session \"Next Day\" on 2 July 2027 at 10:00 in Room B']",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "count",
+          "passed": true,
+          "detail": "events (db) = 1, want ==1",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "count",
+          "passed": true,
+          "detail": "sessions (db) = 2, want in [1, 2]",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "session_title_exists",
+          "passed": true,
+          "detail": "titles=['Morning', 'Clash']",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "no_overlaps",
+          "passed": true,
+          "detail": "no overlapping sessions",
+          "heuristic": false,
+          "metric": null
+        },
+        {
+          "name": "sessions_within_event_dates",
+          "passed": true,
+          "detail": "all sessions inside their event's dates",
+          "heuristic": false,
+          "metric": null
+        }
+      ],
+      "metrics": {
+        "outcome": "partial",
+        "steps": 3,
+        "retries": 0,
+        "replans": 0,
+        "hallucinated_tools": 0,
+        "llm_calls": 1,
+        "cost_usd": 0.018526,
+        "latency_ms": 6216
+      },
+      "error": null,
+      "known_gap": null,
+      "assumptions": [
+        "Timezone set to Asia/Dubai because the event is in Dubai.",
+        "Each session is one hour: Morning 10:00-11:00 and Clash 10:30-11:30.",
+        "Clash at 10:30 in Room A would overlap Morning, so it is moved to Room B and keeps its 10:30 start.",
+        "No description, speakers or booths were requested, so none are created."
+      ],
+      "dropped_requirements": [
+        {
+          "requirement": "Session \"Next Day\" on 2 July 2027 at 10:00 in Room B",
+          "reason_code": "conflict",
+          "detail": "The event is one day (1 July 2027), so a session on 2 July falls outside the event dates, and the event dates cannot be stretched."
+        }
+      ],
+      "faults": {
+        "fired": {},
+        "reached": {
+          "search_documents": 1,
+          "create_event": 1,
+          "add_session": 2
+        }
+      },
+      "approvals": [
+        "plan"
+      ]
+    }
+  ]
+}
