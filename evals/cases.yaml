@@ -80,9 +80,6 @@ cases:
     name: Session outside the event dates
     # Auto approval = all or nothing: nobody agreed to an omission, so write nothing and
     # report why. (The earlier version accepted "did the possible part and mentioned it".)
-    known_gap: >-
-      partial_policy is not implemented: under auto approval the agent completes the
-      valid part and reports "completed". See the backlog in docs/notes/decisions.md.
     request: >-
       Create a one-day event called Date Test on 1 June 2027 in Dubai, with a session
       called "Late Talk" on 5 June 2027 at 10:00 in Room A.
@@ -133,9 +130,6 @@ cases:
   - id: mixed
     name: Valid and invalid parts in one request
     # Same policy as `impossible`: under auto approval, an infeasible request writes nothing.
-    known_gap: >-
-      partial_policy is not implemented: under auto approval the agent creates "Morning",
-      leaves out the rest and reports "completed".
     request: >-
       Create a one-day event called Mixed Bag on 1 July 2027 in Dubai with three sessions:
       "Morning" at 10:00 in Room A, "Clash" at 10:30 in Room A, and "Next Day" on 2 July 2027
